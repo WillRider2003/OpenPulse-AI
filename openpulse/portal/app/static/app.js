@@ -456,7 +456,7 @@ async function iniciarTelefono() {
   if (typeof JsSIP === "undefined") { estadoTel("caido", "Librería SIP no cargada"); return; }
   if (!window.isSecureContext) {
     estadoTel("wait", "Solo por HTTPS");
-    $("#telNota").innerHTML = `Para llamar desde el navegador entra por <a class="link" href="https://${esc(S.cfg.host)}:8445/#telefonia">https://${esc(S.cfg.host)}:8445</a> (el navegador exige HTTPS para usar el micrófono). Mientras tanto, <b>Llamar</b> abre Linphone.`;
+    $("#telNota").innerHTML = `Para llamar desde el navegador entra por <a class="link" href="https://${esc(S.cfg.host)}:8445/#telefonia">https://${esc(S.cfg.host)}:8445</a> (el navegador exige HTTPS para usar el micrófono).`;
     return;
   }
   try { T.cfg = await api("/api/sip"); } catch (e) { estadoTel("caido", "Sin datos SIP"); return; }
@@ -496,13 +496,26 @@ const opcionesMedia = () => ({
 
 function marcar(ext) {
   if (T.sesion) return;
-  if (!T.registrado) { location.href = sip(ext); return; }   // respaldo: Linphone
+  if (!T.registrado) { avisoSinTelefono(ext); return; }
   T.quien = nombreDe(ext);
   try {
     T.ua.call(`sip:${ext}@${T.cfg.dominio}`, opcionesMedia());
   } catch (e) {
     barra("fin", "No se pudo iniciar la llamada: " + e.message);
   }
+}
+
+function avisoSinTelefono(ext) {
+  // No abrir el enlace sip: sin avisar: en Windows puede abrir otra aplicacion (p. ej. Teams)
+  const motivo = !window.isSecureContext
+    ? `El teléfono del portal solo funciona por HTTPS. Entra por <a class="link" href="https://${esc(S.cfg.host)}:8445/#telefonia">https://${esc(S.cfg.host)}:8445</a>.`
+    : `El teléfono del portal no está en línea (${esc($("#telEstado").textContent)}).`;
+  T.quien = nombreDe(ext);
+  barra("fin", "");
+  $("#callBar").innerHTML = `<div class="cb-top"><div class="av" style="background:#fde68a;color:#92400e">!</div>
+      <div><b>No se pudo llamar a ${esc(T.quien)}</b><span>${motivo}</span></div></div>
+    <div class="cb-acts"><a class="btn ghost-dark" href="${esc(sip(ext))}">${icon("phone")}Abrir en Linphone</a><button class="btn ghost-dark" id="cbCerrar">Cerrar</button></div>`;
+  $("#cbCerrar").onclick = () => $("#callBar").classList.add("hidden");
 }
 
 function nuevaSesion(s) {
