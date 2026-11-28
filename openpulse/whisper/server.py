@@ -20,7 +20,8 @@ INITIAL_PROMPT = os.environ.get(
     "WHISPER_INITIAL_PROMPT",
     "Reunion del Estudio Contable Andes & Asociados. Participan Willian Antaurco, "
     "Rosell Pretel, Abdon Vallejo, Lucia Gil y Luis Paredes. Temas: SUNAT, PDT, "
-    "estados financieros, cierre mensual, Nextcloud, Asterisk, Keycloak, SLA."
+    "estados financieros, cierre mensual, Junta de Socios, videollamada, llamada cifrada, "
+    "Nextcloud, Collabora Online, Talk, Asterisk, Linphone, Keycloak, SLA."
 )
 print(f"[OpenPulse Whisper] Cargando modelo '{MODEL_NAME}' (CPU int8, beam={BEAM_SIZE}, VAD on, licencia MIT)...", flush=True)
 model = WhisperModel(MODEL_NAME, device="cpu", compute_type="int8", cpu_threads=CPU_THREADS)
