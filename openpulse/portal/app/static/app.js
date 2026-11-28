@@ -336,26 +336,37 @@ function mostrarRevision() {
 }
 
 function pintarAcuerdos() {
-  const filas = S.acta.acta.acuerdos.map((a, i) => `
-    <tr data-ac="${i}">
-      <td><input data-k="accion" value="${esc(a.accion)}"><div class="cita">“${esc(a.cita)}”</div></td>
-      <td><input data-k="responsable" value="${esc(a.responsable)}"></td>
-      <td><input data-k="fecha" value="${esc(a.fecha)}"></td>
-      <td><button class="badge ${a.verificado ? "ok" : "rev"}" data-buscar="${i}" title="Ver en la transcripción">${a.verificado ? "OK" : "REVISAR"} ${Math.round((a.respaldo || 0) * 100)} %</button></td>
-      <td><button class="btn sm danger" data-del="${i}" title="Quitar">${icon("trash")}</button></td>
-    </tr>`).join("");
-  $("#acBody").innerHTML = filas || `<tr><td colspan="5" class="crumbs">No se identificaron acuerdos explícitos.</td></tr>`;
+  const html = S.acta.acta.acuerdos.map((a, i) => `
+    <div class="ac ${a.verificado ? "" : "rev"}" data-ac="${i}">
+      <div class="ac-top">
+        <span class="ac-n">${i + 1}</span>
+        <button class="badge ${a.verificado ? "ok" : "rev"}" data-buscar="${i}" title="Ver y escuchar en la transcripción">${a.verificado ? "Respaldado" : "REVISAR"} · ${Math.round((a.respaldo || 0) * 100)} %</button>
+        <span class="sp"></span>
+        <button class="btn sm danger" data-del="${i}" title="Quitar acuerdo">${icon("trash")}</button>
+      </div>
+      <label class="f">Acción</label>
+      <textarea class="in" data-k="accion" rows="1">${esc(a.accion)}</textarea>
+      <div class="ac-2">
+        <div><label class="f">Responsable</label><textarea class="in" data-k="responsable" rows="1">${esc(a.responsable)}</textarea></div>
+        <div><label class="f">Fecha</label><textarea class="in" data-k="fecha" rows="1">${esc(a.fecha)}</textarea></div>
+      </div>
+      <div class="cita">Cita del audio: “${esc(a.cita)}”</div>
+    </div>`).join("");
+  $("#acBody").innerHTML = html || `<p class="crumbs">No se identificaron acuerdos explícitos.</p>`;
+  $$("#acBody textarea").forEach((t) => { ajustarAlto(t); t.addEventListener("input", () => ajustarAlto(t)); });
   $$("#acBody [data-del]").forEach((b) => { b.onclick = () => { leerRevision(); S.acta.acta.acuerdos.splice(+b.dataset.del, 1); pintarAcuerdos(); }; });
   $$("#acBody [data-buscar]").forEach((b) => { b.onclick = () => resaltarCita(S.acta.acta.acuerdos[+b.dataset.buscar].cita); });
 }
+
+function ajustarAlto(t) { t.style.height = "auto"; t.style.height = t.scrollHeight + 2 + "px"; }
 
 function leerRevision() {
   const a = S.acta.acta;
   a.resumen = $("#revResumen").value.trim();
   a.temas = $("#revTemas").value.split(";").map((t) => t.trim()).filter(Boolean);
-  $$("#acBody tr[data-ac]").forEach((tr) => {
+  $$("#acBody [data-ac]").forEach((tr) => {
     const ac = a.acuerdos[+tr.dataset.ac];
-    $$("input[data-k]", tr).forEach((inp) => { ac[inp.dataset.k] = inp.value.trim(); });
+    $$("[data-k]", tr).forEach((inp) => { ac[inp.dataset.k] = inp.value.trim(); });
   });
   return a;
 }
