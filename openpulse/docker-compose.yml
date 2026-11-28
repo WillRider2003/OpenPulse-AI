@@ -192,6 +192,9 @@ services:
     image: ollama/ollama:0.5.7
     profiles: ["ia"]
     restart: unless-stopped
+    environment:
+      OLLAMA_KEEP_ALIVE: 30m      # mantiene el modelo en RAM entre actas (evita 20-30 s de recarga)
+      OLLAMA_NUM_PARALLEL: "1"    # una peticion a la vez: estable con 12 GB asignados a Docker
     ports:
       - "11434:11434"
     volumes:
@@ -205,7 +208,9 @@ services:
     profiles: ["ia"]
     restart: unless-stopped
     environment:
-      WHISPER_MODEL: tiny
+      WHISPER_MODEL: small        # antes "tiny": era la causa principal de transcripciones erroneas
+      WHISPER_BEAM_SIZE: "5"
+      WHISPER_THREADS: "8"
     ports:
       - "9000:9000"
     volumes:
