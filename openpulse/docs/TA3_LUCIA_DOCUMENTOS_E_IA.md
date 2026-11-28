@@ -6,7 +6,7 @@
 **Ramas en GitHub:** `mejora/ia-anti-alucinacion` y `mejora/portal-unificado`
 
 > **Cómo usar este documento:** cada recuadro `📷 FIGURA` indica dónde va una captura y qué debe mostrar.
-> Los números de la sección 7 se midieron en la PC del V305. Antes de entregar, cambia a tu estilo lo que
+> Los números de las secciones 7 y 8 se midieron en la PC del V305. Antes de entregar, cambia a tu estilo lo que
 > haga falta y completa la sección 11 (comentarios personales).
 
 ---
@@ -22,7 +22,11 @@ Me encargué de dos servicios de la solución de comunicaciones unificadas:
 
 Además desarrollé el **portal unificado OpenPulse**. Responde a la observación de los JPs en la
 pre-presentación: en vez de saltar entre Nextcloud, Linphone y la consola, todos los servicios quedan
-en un solo lugar y con el mismo inicio de sesión.
+en un solo lugar y con el mismo inicio de sesión. Incluye un **teléfono dentro del navegador (WebRTC)**
+para llamar sin abrir otra aplicación.
+
+Como aporte transversal al equipo, reemplacé las pruebas de QoS y de hacking ético que imprimían
+valores predefinidos por **pruebas con medición real** (sección 8).
 
 ---
 
@@ -219,8 +223,8 @@ Protección de Datos Personales).
 
 | Sección | Qué ofrece |
 |---|---|
-| **Resumen** | Directorio del equipo con botón **Llamar** (abre Linphone con la extensión), accesos a cada herramienta y estado de los servicios en vivo |
-| **Telefonía** | Extensiones 1001–1005, prueba de eco 600 y datos para configurar Linphone (SIP-TLS + SRTP) |
+| **Resumen** | Directorio del equipo con botón **Llamar** (llama desde el propio portal), accesos a cada herramienta y estado de los servicios en vivo |
+| **Telefonía** | **Teléfono en el navegador** (llamar y contestar desde el portal), directorio 1001–1005, prueba de eco 600 y datos de Linphone |
 | **Chat y video** | Accesos a Nextcloud Talk (mensajería, videollamadas, presencia) y a la sala de actas |
 | **Nube privada** | Archivos y edición compartida con Collabora Online |
 | **Asistente IA** | Chat con la IA local y flujo de actas de reunión |
@@ -246,11 +250,13 @@ no necesita guardar un secreto y protege el intercambio del código de autorizac
 ### 5.3 Arquitectura
 
 ```
-Navegador ──► Caddy :8445 (HTTPS, CA interna) ──► portal :8000 (FastAPI)
-                                                    ├── Keycloak   (OIDC + PKCE + TOTP)
-                                                    ├── Whisper    :9000  voz → texto
-                                                    ├── Ollama     :11434 actas y chat (qwen2.5:7b)
-                                                    └── Nextcloud  API OCS → sala de Talk "Actas Andes"
+Navegador ──► Caddy :8445 (HTTPS, CA interna) ─┬─► portal :8000 (FastAPI)
+                                                │      ├── Keycloak   (OIDC + PKCE + TOTP)
+                                                │      ├── Whisper    :9000  voz → texto
+                                                │      ├── Ollama     :11434 actas y chat (qwen2.5:7b)
+                                                │      └── Nextcloud  API OCS → sala de Talk "Actas Andes"
+                                                └─► /ws ─► Asterisk :8088 (SIP sobre WebSocket)
+Navegador ◄══ audio DTLS-SRTP ══► coturn :3478 (TURN) ◄══► Asterisk (RTP 10000-10100)
 ```
 
 - El portal es un contenedor más dentro de `docker-compose.yml` y se despliega con el mismo `setup.ps1`.
@@ -273,6 +279,33 @@ Navegador ──► Caddy :8445 (HTTPS, CA interna) ──► portal :8000 (Fast
 
 > 📷 **FIGURA 10.** Sala *Actas Andes* en Talk con el acta aprobada: "Revisada y aprobada por
 > Lucia Gil (lucia.gil)…", el resumen, los temas y los acuerdos con sus citas.
+
+### 5.5 Teléfono dentro del portal (WebRTC)
+
+Antes, el botón *Llamar* solo abría Linphone. Ahora **cada persona tiene un teléfono en el navegador**:
+llama y contesta desde el portal, con el mismo inicio de sesión.
+
+| Aspecto | Cómo se resolvió |
+|---|---|
+| Señalización | SIP sobre WebSocket seguro (WSS) con JsSIP 3.10.1 (MIT). Caddy enruta `https://IP:8445/ws` hacia Asterisk, así se reutiliza el mismo certificado del portal |
+| Audio | **DTLS-SRTP** (cifrado obligatorio en WebRTC), a través de **coturn**, el mismo servidor TURN que usa Talk. No hubo que abrir puertos nuevos |
+| Extensiones | Cada persona tiene una extensión web (`w1004` para Lucía). **Al llamar al 1004 suenan a la vez Linphone y el portal**, y se contesta donde se prefiera |
+| Claves | Las claves de las extensiones web no se escriben en el repositorio: `setup.ps1` las deriva de un secreto del `.env` (HMAC-SHA256) y el portal calcula la misma solo para el usuario que inició sesión |
+| TURN | Credenciales temporales (8 h) generadas por el portal, el mecanismo estándar de coturn |
+| QoS | La voz del portal también sale marcada **DSCP EF (46)** desde Asterisk |
+| Interfaz | Panel flotante con Contestar, Rechazar, Silenciar, Colgar, contador de duración y timbre |
+
+Requisito: entrar por **HTTPS** (`:8445`). Los navegadores solo permiten usar el micrófono en
+conexiones seguras; si se entra por HTTP, el portal lo explica y muestra el enlace correcto.
+
+**Prueba en el entorno de desarrollo** (Asterisk 20.6, la misma versión del V305): llamada al eco 600
+con 252 paquetes de audio en cada sentido, 0 % de pérdida, DTLS conectado y audio retransmitido por
+TURN. También se probó una llamada entrante contestada desde el portal.
+
+> 📷 **FIGURA 14.** Página *Telefonía* con el indicador **"En línea · ext. 1004"** y el panel
+> *"En llamada · cifrada"* durante una llamada al 600.
+> 📷 **FIGURA 15.** Salida de `pjsip show channelstats` durante esa llamada (paquetes, pérdida y
+> jitter medidos por Asterisk).
 
 ---
 
@@ -318,7 +351,67 @@ minutos antes, para que quede cargado en memoria (se mantiene 30 minutos, `OLLAM
 
 ---
 
-## 8. Proceso de desarrollo e incidencias resueltas
+## 8. Pruebas de QoS y ciberseguridad con medición real (aporte transversal)
+
+Al revisar el repositorio encontré que los scripts de QoS y de hacking ético **imprimían resultados
+escritos en el propio script**: pérdida, jitter, MOS, una IP "atacante" agregada a mano y una alerta de
+Wazuh que no existía. Además, Grafana mostraba un **MOS fijo de 4,39** aunque no hubiera llamadas, y
+fail2ban estaba instalado pero **nunca se iniciaba**. Con el equipo los reemplazamos por pruebas que
+**miden de verdad**. Ambas se ejecutaron en la PC del V305 el 28/11/2026.
+
+### 8.1 Experimento A/B de QoS
+
+Se limitó la salida de Asterisk a 10 Mbit/s y se congestionó con 25 Mbit/s de tráfico de mejor
+esfuerzo en ráfagas. Al mismo tiempo se envió un flujo de voz G.711 (50 paquetes/s, DSCP EF 46) durante
+20 s. Un receptor independiente calculó los indicadores a partir de los paquetes que realmente recibió.
+
+| Indicador | Meta SLA | A - Sin QoS (FIFO) | B - Con QoS (HTB + EF) |
+|---|---|---|---|
+| Paquetes de voz recibidos | — | 998 / 1000 | 1000 / 1000 |
+| Pérdida | ≤ 1 % | 0,2 % | **0,0 %** |
+| Retardo promedio | — | 68,86 ms | **0,22 ms** |
+| Retardo p95 / máximo | — | 109,84 / 112,27 ms | **0,36 / 1,33 ms** |
+| Jitter (RFC 3550) | ≤ 30 ms | 8,1 ms | **0,05 ms** |
+| Factor R | — | 88,9 | **92,7** |
+| MOS (ITU-T G.107) | ≥ 4,0 | 4,31 | **4,40** |
+
+**Lectura:** con la QoS, la voz **se salta la cola** que forma el tráfico de mejor esfuerzo: el retardo
+y el jitter bajan unas 300 veces y la pérdida llega a cero. En este escenario (enlace de 10 Mbit/s)
+ambos casos cumplen el SLA; la QoS da margen frente a enlaces más lentos o más cargados.
+*(Si se ejecutó también con `-CuelloMbps 2`, agregar aquí esa tabla.)*
+
+> 📷 **FIGURA 16.** Resumen final del script `4_qos_experimento_real.ps1` (o el reporte
+> `resultados\qos_ab_*.md`) y los contadores de `tc -s class`.
+
+### 8.2 Hacking ético con ataques reales
+
+Los atacantes fueron **contenedores temporales dentro de la red Docker del proyecto**, contra la
+**central propia** y nunca contra la red de la PUCP. Se atacó una **extensión señuelo (9999)** con el
+mismo patrón de clave que las reales, ubicada en un contexto bloqueado, para no afectar los teléfonos
+del equipo.
+
+| Prueba | Antes (sin defensa) | Después (con defensa) |
+|---|---|---|
+| Fuerza bruta SIP (autenticación Digest real) | Clave encontrada en el intento 8 → **cuenta comprometida** | 3 fallos → **fail2ban bloquea la IP** en nftables; el ataque se detiene sin encontrar la clave |
+| Inundación de 300 mensajes OPTIONS | 300 respuestas del servidor | **10** respuestas; nftables descartó el resto (límite de 30 mensajes/s **por IP**) |
+
+**Hallazgo:** las claves SIP del proyecto siguen el patrón `Clave<extensión>!` y un diccionario corto
+las encuentra. **Recomendación:** claves aleatorias largas por extensión, además de fail2ban y el
+límite de tasa.
+
+**Limitación declarada:** en Docker Desktop, las conexiones desde la LAN pueden llegar a Asterisk con
+la IP de la puerta de enlace de Docker. fail2ban la excluye para no bloquear a todos los teléfonos.
+Bloquea a atacantes dentro de la red Docker, como en la prueba; en un servidor Linux de producción
+vería la IP real.
+
+> 📷 **FIGURA 17.** Resumen final de `5_seguridad_hacking_etico_real.ps1`: el ataque "antes" con
+> `200 OK` (cuenta comprometida) y el "después" con *"el ataque fue BLOQUEADO"*.
+> 📷 **FIGURA 18.** Evidencia de la defensa: `fail2ban-client status asterisk` con la IP bloqueada
+> y el contador de la regla anti-inundación de nftables.
+
+---
+
+## 9. Proceso de desarrollo e incidencias resueltas
 
 | Incidencia | Causa | Solución |
 |---|---|---|
@@ -331,13 +424,18 @@ minutos antes, para que quede cargado en memoria (se mantiene 30 minutos, `OLLAM
 | Collabora quedó con callback "autodetectado" | Se ejecutó `activate-config` sin parámetros | Fijar `--wopi-url` y `--callback-url` explícitamente |
 | `Invalid config key` en el theming | Nextcloud 29 no reconoce `primary_color` | El setup usa `color` como alternativa automática |
 | Texto cortado en la tabla de acuerdos | Columnas demasiado estrechas | Rediseño: cada acuerdo es una tarjeta editable |
+| Al pulsar *Llamar* se abría Microsoft Teams | El portal estaba en HTTP y usaba el enlace `sip:`, que Windows asignaba a Teams | Entrar por HTTPS (`:8445`); el portal ahora explica el motivo en vez de abrir otra aplicación |
+| El teléfono web decía "Registro rechazado" con la clave correcta | El paquete de Asterisk cargaba también el canal antiguo `chan_sip`, que interceptaba los WebSocket | Desactivar `chan_sip` (obsoleto) con `modules.conf`; todo usa `chan_pjsip` |
+| "Permiso de micrófono denegado" | Permisos del navegador o del sistema sobre el micrófono | Revisar *Configuración del sitio → Micrófono* y la privacidad de Windows |
+| `https://IP:8443` mostraba "Client sent an HTTP request to an HTTPS server" | Nextcloud no confiaba en Caddy y redirigía a `http://` | `trusted_proxies` = red interna de Docker (ahora en `setup.ps1`) |
+| fail2ban no protegía nada | Estaba instalado pero nunca se iniciaba, y su configuración de Ubuntu dependía de systemd | Arranque en el contenedor con configuración propia que bloquea en nftables |
 
 Los cambios se trabajaron en **ramas separadas** (`mejora/…`), nunca directamente sobre `main`, y se
 integran mediante Pull Request para que el coordinador los revise.
 
 ---
 
-## 9. Licencias de lo agregado
+## 10. Licencias de lo agregado
 
 | Componente | Licencia |
 |---|---|
@@ -349,12 +447,13 @@ integran mediante Pull Request para que el coordinador los revise.
 | HTTPX | BSD-3-Clause |
 | python-multipart | Apache-2.0 |
 | itsdangerous | BSD-3-Clause |
+| JsSIP 3.10.1 (y sus dependencias debug, ms, events, sdp-transform) | MIT |
 | Nextcloud *External sites* y *Theming* | AGPL-3.0 |
 | Frontend del portal | Código propio sin dependencias externas (iconos dibujados en SVG) |
 
 ---
 
-## 10. Limitaciones y trabajo futuro
+## 11. Limitaciones y trabajo futuro
 
 **Limitaciones reconocidas:**
 - La verificación de citas comprueba que **lo citado se dijo**, no que el modelo lo haya
@@ -362,19 +461,22 @@ integran mediante Pull Request para que el coordinador los revise.
   siendo obligatoria.
 - Whisper aún comete errores gramaticales menores (por ejemplo, "atender a" por "atenderá").
 - Sin GPU, la redacción tarda alrededor de un minuto.
+- El teléfono del portal requiere HTTPS y un navegador con micrófono; en las PCs sin micrófono hay que
+  usar audífonos o Linphone.
+- fail2ban no ve la IP real de los atacantes de la LAN en Docker Desktop (sección 8.2).
 
 **Trabajo futuro:**
 - **Asistente con acceso a los documentos (RAG):** que responda usando el SLA, las actas y los
   manuales guardados en Nextcloud, citando la fuente.
-- **Teléfono dentro del navegador (WebRTC con SIP.js):** Asterisk ya tiene el transporte WSS
-  configurado. Llamar sin abrir Linphone completaría la unificación.
+- **Claves SIP aleatorias** generadas por `setup.ps1` para todas las extensiones (hoy siguen un patrón predecible).
+- **Videollamadas desde el teléfono del portal** (hoy solo audio; el video se hace en Talk).
 - **GPU o un servidor dedicado de IA:** reduciría la redacción a pocos segundos.
 - **Despliegue híbrido:** la arquitectura es portable (todo en Docker), pero mantener la IA en local
   es parte del argumento de confidencialidad.
 
 ---
 
-## 11. Comentarios personales
+## 12. Comentarios personales
 
 *(Escríbelos con tus palabras. Algunas ideas para desarrollar:)*
 
@@ -384,10 +486,13 @@ integran mediante Pull Request para que el coordinador los revise.
 - Lo aprendido de las incidencias reales del laboratorio (credenciales ajenas en una PC compartida,
   puertos de Docker tras reiniciar WSL).
 - Recomendaciones para el curso: por ejemplo, contar con PCs con más RAM o con GPU para el reto de IA.
+- La diferencia entre "mostrar un resultado" y "medirlo": por qué reemplazamos los valores predefinidos
+  por pruebas reales, aunque algunos números salieran menos espectaculares.
+- Lo aprendido al depurar WebRTC: cada capa (HTTPS, WebSocket, autenticación SIP, TURN, DTLS) puede fallar por separado.
 
 ---
 
-## 12. Declaración de uso de herramientas de IA
+## 13. Declaración de uso de herramientas de IA
 
 *(Igual que en la TA2, conviene declararlo.)* Para el desarrollo de estas mejoras me apoyé en un
 asistente de IA de programación para revisar el código existente, proponer el diseño y escribir parte
