@@ -214,6 +214,9 @@ occ config:system:set trusted_domains 2 --value="nextcloud"
 occ config:system:set trusted_domains 3 --value="caddy"
 occ config:system:delete overwriteprotocol 2>$null
 occ config:system:set overwrite.cli.url --value="http://${ip}:8080"
+# Confiar en Caddy (red interna de Docker) para respetar X-Forwarded-Proto: asi https://IP:8443 no
+# redirige a http:// en un puerto HTTPS, y el acceso http://IP:8080 (Collabora) sigue funcionando
+occ config:system:set trusted_proxies 0 --value="172.16.0.0/12"
 # Permitir login OIDC tanto si entran por http://IP:8080 como por https://IP:8443 en el salon
 occ config:system:set debug --value=true --type=boolean
 
