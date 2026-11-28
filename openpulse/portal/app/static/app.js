@@ -101,7 +101,12 @@ async function iniciar() {
   pintarDirectorio();
   $("#sipCfg").innerHTML = `<dt>Dominio (UDP)</dt><dd>${esc(S.cfg.sip.udp)}</dd><dt>Dominio (TLS)</dt><dd>${esc(S.cfg.sip.tls)}</dd>
      <dt>Usuario</dt><dd>${esc(miExtension() || "tu extensión")}</dd><dt>Contraseña</dt><dd>la de tu extensión</dd><dt>Cifrado</dt><dd>SRTP</dd>`;
-  $$("[data-sip]").forEach((a) => { a.href = sip(a.dataset.sip); });
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-llamar]");
+    if (b) { e.preventDefault(); marcar(b.dataset.llamar); }
+  });
+  $("#telForm").onsubmit = (e) => { e.preventDefault(); const n = $("#telNum").value.trim(); if (/^\d{3,4}$/.test(n)) marcar(n); };
+  iniciarTelefono();
   $$("[data-refresh]").forEach((b) => { b.onclick = cargarEstado; });
   iniciarChat();
   iniciarActas();
@@ -125,7 +130,7 @@ function pintarDirectorio() {
     return `<div class="row"><div class="av" style="background:${bg};color:${fg}">${esc(iniciales(p.nombre))}</div>
       <div class="who"><b>${esc(p.nombre)}${p.ext === mia ? '<span class="me">TÚ</span>' : ""}</b><span>${esc(p.rol)}</span></div>
       <span class="ext">${esc(p.ext)}</span>
-      <a class="btn sm" href="${esc(sip(p.ext))}" ${p.ext === mia ? 'style="visibility:hidden"' : ""}>${icon("phone")}Llamar</a></div>`;
+      <button class="btn sm" data-llamar="${esc(p.ext)}" ${p.ext === mia ? 'style="visibility:hidden"' : ""}>${icon("phone")}Llamar</button></div>`;
   }).join("");
   $("#dirResumen").innerHTML = filas;
   $("#dirTel").innerHTML = filas;
@@ -436,6 +441,155 @@ function reiniciarActa() {
   $("#dropName").textContent = ""; $("#actaTexto").value = ""; $("#fileIn").value = "";
   $("#actaRev").classList.add("hidden"); $("#actaIn").classList.remove("hidden");
   pasos(1);
+}
+
+/* ------------------------------------------------------------------ telefono del portal (WebRTC + JsSIP) */
+const T = { ua: null, cfg: null, sesion: null, registrado: false, quien: "", t0: 0, timer: null, tono: null };
+
+function estadoTel(tipo, texto) {
+  const p = $("#telEstado");
+  p.className = `pill ${tipo}`;
+  p.textContent = texto;
+}
+
+async function iniciarTelefono() {
+  if (typeof JsSIP === "undefined") { estadoTel("caido", "Librería SIP no cargada"); return; }
+  if (!window.isSecureContext) {
+    estadoTel("wait", "Solo por HTTPS");
+    $("#telNota").innerHTML = `Para llamar desde el navegador entra por <a class="link" href="https://${esc(S.cfg.host)}:8445/#telefonia">https://${esc(S.cfg.host)}:8445</a> (el navegador exige HTTPS para usar el micrófono). Mientras tanto, <b>Llamar</b> abre Linphone.`;
+    return;
+  }
+  try { T.cfg = await api("/api/sip"); } catch (e) { estadoTel("caido", "Sin datos SIP"); return; }
+  if (!T.cfg.disponible) { estadoTel("wait", "No disponible"); $("#telNota").textContent = T.cfg.motivo; return; }
+  estadoTel("wait", "Conectando…");
+  const socket = new JsSIP.WebSocketInterface(`wss://${location.host}${T.cfg.ws_ruta}`);
+  T.ua = new JsSIP.UA({
+    sockets: [socket],
+    uri: `sip:${T.cfg.usuario_sip}@${T.cfg.dominio}`,
+    password: T.cfg.clave,
+    display_name: S.yo.usuario.nombre,
+    register: true,
+    register_expires: 300,
+    session_timers: false,
+    user_agent: "OpenPulse Portal (JsSIP)",
+  });
+  T.ua.on("registered", () => { T.registrado = true; estadoTel("ok", `En línea · ext. ${T.cfg.ext}`); });
+  T.ua.on("unregistered", () => { T.registrado = false; estadoTel("wait", "Desconectado"); });
+  T.ua.on("registrationFailed", (e) => { T.registrado = false; estadoTel("caido", "Registro rechazado"); $("#telNota").textContent = `Asterisk rechazó el registro (${e.cause}). ¿Se ejecutó setup.ps1 después de actualizar?`; });
+  T.ua.on("disconnected", () => { T.registrado = false; estadoTel("caido", "Sin conexión"); });
+  T.ua.on("newRTCSession", (e) => nuevaSesion(e.session));
+  T.ua.start();
+  window.addEventListener("beforeunload", () => { try { T.ua.stop(); } catch (_) { /* nada */ } });
+}
+
+function nombreDe(ext) {
+  if (ext === "600") return "Prueba de eco";
+  const p = S.cfg.equipo.find((x) => x.ext === ext);
+  return p ? p.nombre : `Ext. ${ext}`;
+}
+
+const opcionesMedia = () => ({
+  mediaConstraints: { audio: true, video: false },
+  pcConfig: { iceServers: T.cfg.ice, iceTransportPolicy: "relay" },
+  rtcOfferConstraints: { offerToReceiveAudio: true, offerToReceiveVideo: false },
+});
+
+function marcar(ext) {
+  if (T.sesion) return;
+  if (!T.registrado) { location.href = sip(ext); return; }   // respaldo: Linphone
+  T.quien = nombreDe(ext);
+  try {
+    T.ua.call(`sip:${ext}@${T.cfg.dominio}`, opcionesMedia());
+  } catch (e) {
+    barra("fin", "No se pudo iniciar la llamada: " + e.message);
+  }
+}
+
+function nuevaSesion(s) {
+  if (T.sesion) { s.terminate({ status_code: 486, reason_phrase: "Busy Here" }); return; }
+  T.sesion = s;
+  const entrante = s.direction === "incoming";
+  if (entrante) {
+    const id = s.remote_identity;
+    T.quien = id.display_name || nombreDe(id.uri.user);
+  }
+  // No esperar a que termine toda la recoleccion ICE: con el primer candidato "relay" (TURN) ya se puede llamar
+  let listo = null;
+  s.on("icecandidate", (e) => {
+    if (/ typ relay /.test(e.candidate.candidate)) { clearTimeout(listo); listo = setTimeout(() => e.ready(), 250); }
+  });
+  const conectarAudio = (pc) => pc.addEventListener("track", (ev) => { $("#remoteAudio").srcObject = ev.streams[0]; });
+  if (s.connection) conectarAudio(s.connection);
+  s.on("peerconnection", (e) => conectarAudio(e.peerconnection));
+  s.on("progress", () => { if (!entrante) barra("timbrando"); });
+  s.on("accepted", () => { tono(false); T.t0 = Date.now(); barra("en_llamada"); });
+  s.on("ended", () => fin("Llamada finalizada"));
+  s.on("failed", (e) => {
+    const motivo = { Busy: "Ocupado", Rejected: "Rechazada", Canceled: "Cancelada", "Unavailable": "No disponible", "Not Found": "Extensión no encontrada", "User Denied Media Access": "Permiso de micrófono denegado" }[e.cause] || e.cause;
+    fin(motivo);
+  });
+  barra(entrante ? "entrante" : "llamando");
+  if (entrante) tono(true);
+}
+
+function fin(msg) {
+  tono(false);
+  T.sesion = null;
+  clearInterval(T.timer);
+  barra("fin", msg);
+  setTimeout(() => { if (!T.sesion) $("#callBar").classList.add("hidden"); }, 3000);
+}
+
+function barra(estado, msg = "") {
+  const b = $("#callBar");
+  const textos = { llamando: "Llamando…", timbrando: "Timbrando…", entrante: "Llamada entrante", en_llamada: "En llamada · cifrada", fin: msg };
+  let botones = "";
+  if (estado === "entrante") {
+    botones = `<button class="btn mint" id="cbContestar">${icon("phone")}Contestar</button><button class="btn danger" id="cbColgar">Rechazar</button>`;
+  } else if (estado === "en_llamada") {
+    botones = `<button class="btn ghost-dark" id="cbMute">${icon("mic")}<span>Silenciar</span></button><button class="btn danger" id="cbColgar">${icon("phone")}Colgar</button>`;
+  } else if (estado !== "fin") {
+    botones = `<button class="btn danger" id="cbColgar">${icon("phone")}Colgar</button>`;
+  }
+  b.innerHTML = `<div class="cb-top"><div class="av" style="background:var(--mint);color:var(--mint-ink)">${esc(iniciales(T.quien) || "?")}</div>
+      <div><b>${esc(T.quien)}</b><span>${esc(textos[estado])}${estado === "en_llamada" ? ' · <span id="cbT">0:00</span>' : ""}</span></div></div>
+    <div class="cb-acts">${botones}</div>`;
+  b.classList.remove("hidden");
+  const colgar = $("#cbColgar");
+  if (colgar) colgar.onclick = () => { try { T.sesion && T.sesion.terminate(); } catch (_) { fin("Llamada finalizada"); } };
+  const contestar = $("#cbContestar");
+  if (contestar) contestar.onclick = () => { tono(false); T.sesion.answer(opcionesMedia()); };
+  const mute = $("#cbMute");
+  if (mute) mute.onclick = () => {
+    const silenciado = T.sesion.isMuted().audio;
+    if (silenciado) T.sesion.unmute({ audio: true }); else T.sesion.mute({ audio: true });
+    mute.querySelector("span").textContent = silenciado ? "Silenciar" : "Activar micrófono";
+  };
+  if (estado === "en_llamada") {
+    clearInterval(T.timer);
+    T.timer = setInterval(() => {
+      const s = Math.floor((Date.now() - T.t0) / 1000);
+      const e = $("#cbT");
+      if (e) e.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    }, 500);
+  }
+}
+
+function tono(activar) {
+  if (!activar) { if (T.tono) { clearInterval(T.tono.iv); T.tono.ctx.close(); T.tono = null; } return; }
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const sonar = () => {
+      [440, 480].forEach((f) => {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.frequency.value = f; g.gain.value = 0.05;
+        o.connect(g); g.connect(ctx.destination);
+        o.start(); o.stop(ctx.currentTime + 1.2);
+      });
+    };
+    sonar();
+    T.tono = { ctx, iv: setInterval(sonar, 3000) };
+  } catch (_) { /* sin audio: solo aviso visual */ }
 }
 
 iniciar();

@@ -11,6 +11,7 @@ import asyncio
 import base64
 import datetime
 import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -42,6 +43,8 @@ OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://ollama:11434")
 OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen2.5:7b")
 WHISPER_URL = os.environ.get("WHISPER_URL", "http://whisper:9000")
 MAX_AUDIO_MB = int(os.environ.get("MAX_AUDIO_MB", "100"))
+TURN_SECRET = os.environ.get("TURN_SECRET", "")
+TURN_TTL_S = 8 * 3600
 
 EQUIPO = [
     {"nombre": "Willian Antaurco", "rol": "Integración y SSO", "ext": "1001", "nc": "wantaurco", "kc": "willian.antaurco"},
@@ -184,6 +187,42 @@ def config(_: dict = Depends(usuario_actual)):
         "enlaces": ENLACES,
         "modelo": OLLAMA_MODEL,
         "sala_actas": TALK_ROOM_NAME,
+    }
+
+
+# ------------------------------------------------------------------ telefono WebRTC del portal
+def clave_sip_web(ext: str) -> str:
+    """Clave de la extension web w<ext>; setup.ps1 calcula exactamente la misma (HMAC-SHA256)."""
+    b64 = base64.b64encode(hmac.new(TURN_SECRET.encode(), f"sip-web:{ext}".encode(), hashlib.sha256).digest()).decode()
+    return "".join("x" if c in "+/=" else c for c in b64[:24])
+
+
+def credenciales_turn(usuario: str) -> dict:
+    """Credenciales TURN temporales (mecanismo REST de coturn con --use-auth-secret)."""
+    nombre = f"{int(time.time()) + TURN_TTL_S}:{usuario}"
+    clave = base64.b64encode(hmac.new(TURN_SECRET.encode(), nombre.encode(), hashlib.sha1).digest()).decode()
+    return {
+        "urls": [f"turn:{HOST_IP}:3478?transport=udp", f"turn:{HOST_IP}:3478?transport=tcp"],
+        "username": nombre,
+        "credential": clave,
+    }
+
+
+@app.get("/api/sip")
+def sip_web(usuario: dict = Depends(usuario_actual)):
+    """Datos para que el navegador se registre como la extension web del usuario conectado."""
+    persona = next((p for p in EQUIPO if usuario.get("usuario") in (p["kc"], p["nc"])), None)
+    if not persona or not TURN_SECRET:
+        return {"disponible": False, "motivo": "Tu usuario no tiene una extension asignada" if TURN_SECRET else "Falta TURN_SECRET en el portal"}
+    ext = persona["ext"]
+    return {
+        "disponible": True,
+        "ext": ext,
+        "usuario_sip": f"w{ext}",
+        "clave": clave_sip_web(ext),
+        "dominio": HOST_IP,
+        "ws_ruta": "/ws",
+        "ice": [credenciales_turn(f"w{ext}")],
     }
 
 

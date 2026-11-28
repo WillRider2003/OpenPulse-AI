@@ -58,7 +58,7 @@
             <h1>Comunicaciones<br>unificadas<span>.</span></h1>
             <p>Conecta con tu equipo, colabora en la nube privada y convierte tus reuniones en acuerdos.</p>
             <div class="acts">
-              <a class="btn mint" href="#telefonia"><svg class="i" data-i="phone"></svg>Abrir Linphone</a>
+              <a class="btn mint" href="#telefonia"><svg class="i" data-i="phone"></svg>Llamar</a>
               <a class="btn ghost-dark" data-link="nextcloud" target="_blank" rel="noopener"><svg class="i" data-i="cloud"></svg>Ir a la nube</a>
             </div>
           </div>
@@ -98,18 +98,28 @@
       <!-- TELEFONIA -->
       <section data-page="telefonia" class="hidden">
         <h1 class="page">Telefonía IP</h1>
-        <p class="lead">Llamadas cifradas (SIP-TLS + SRTP) entre las extensiones del Estudio. El botón <b>Llamar</b> abre Linphone con el número listo.</p>
+        <p class="lead">Llama a tu equipo directamente desde el portal. La voz va cifrada de extremo a extremo hasta la central (DTLS-SRTP en el navegador, SRTP en Linphone).</p>
+        <div class="card" style="margin-bottom:16px">
+          <div class="card-h"><div class="ico g"><svg class="i" data-i="phone"></svg></div><div><h3>Teléfono del portal</h3><p>Llama y recibe llamadas desde el navegador (WebRTC)</p></div><div class="sp"></div><span class="pill wait" id="telEstado">Iniciando…</span></div>
+          <div class="card-b">
+            <form class="dial" id="telForm">
+              <input class="in" id="telNum" placeholder="Extensión: 1001 a 1005, o 600 para la prueba de eco" inputmode="numeric" autocomplete="off">
+              <button class="btn mint" id="telLlamar"><svg class="i" data-i="phone"></svg>Llamar</button>
+            </form>
+            <p class="note" id="telNota" style="margin-top:12px">Tu extensión suena a la vez aquí y en Linphone: contesta donde prefieras. Si el teléfono del portal no está disponible, <b>Llamar</b> abre Linphone.</p>
+          </div>
+        </div>
         <div class="grid g-7-5">
           <div class="card">
             <div class="card-h"><div class="ico g"><svg class="i" data-i="users"></svg></div><div><h3>Directorio</h3><p>Extensiones 1001 a 1005</p></div></div>
             <div id="dirTel"></div>
-            <div class="row"><div class="av" style="background:#fff3e6;color:#d97706">600</div><div class="who"><b>Prueba de eco</b><span>Escucha tu propia voz: comprueba micrófono, audio y cifrado</span></div><a class="btn sm" data-sip="600"><svg class="i" data-i="phone"></svg>Llamar</a></div>
+            <div class="row"><div class="av" style="background:#fff3e6;color:#d97706">600</div><div class="who"><b>Prueba de eco</b><span>Escucha tu propia voz: comprueba micrófono, audio y cifrado</span></div><button class="btn sm" data-llamar="600"><svg class="i" data-i="phone"></svg>Llamar</button></div>
           </div>
           <div class="card">
-            <div class="card-h"><div class="ico b"><svg class="i" data-i="shield"></svg></div><div><h3>Configurar Linphone</h3><p>Una sola vez por equipo</p></div></div>
+            <div class="card-h"><div class="ico b"><svg class="i" data-i="shield"></svg></div><div><h3>También con Linphone</h3><p>Para el celular o el escritorio</p></div></div>
             <div class="card-b">
               <dl class="kv" id="sipCfg"></dl>
-              <p class="note" style="margin-top:14px">Activa <b>SRTP</b> en <i>Preferencias → Llamadas → Cifrado de medios</i> y deja el códec <b>PCMU</b> habilitado. Si al pulsar <b>Llamar</b> no se abre Linphone, márcalo en Windows como aplicación predeterminada para enlaces <code>sip:</code>.</p>
+              <p class="note" style="margin-top:14px">Activa <b>SRTP</b> en <i>Preferencias → Llamadas → Cifrado de medios</i> y deja el códec <b>PCMU</b> habilitado. Linphone y el portal pueden estar conectados a la vez con la misma extensión.</p>
             </div>
           </div>
         </div>
@@ -266,9 +276,12 @@
       </section>
     </main>
 
+    <div class="callbar hidden" id="callBar" role="dialog" aria-live="polite"></div>
+    <audio id="remoteAudio" autoplay></audio>
     <footer class="foot"><b>OpenPulse AI</b><span>TEL139 · Ingeniería de Redes Unificadas · PUCP</span></footer>
   </div>
 </div>
+<script src="/static/vendor/jssip-3.10.1.min.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

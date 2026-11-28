@@ -79,13 +79,74 @@ https://${ip}:9443, https://localhost:9443 {
 
 https://${ip}:8445, https://localhost:8445 {
 	tls internal
-	reverse_proxy portal:8000 {
-		header_up X-Forwarded-Proto https
+	# Telefono del portal: SIP sobre WebSocket seguro (WSS) hacia Asterisk
+	handle /ws {
+		reverse_proxy asterisk:8088
+	}
+	handle {
+		reverse_proxy portal:8000 {
+			header_up X-Forwarded-Proto https
+		}
 	}
 }
 "@
 $caddyContent | Set-Content "caddy\Caddyfile" -Encoding ascii
 Ok "pjsip.conf y caddy/Caddyfile actualizados a $ip"
+
+Paso "Generando las extensiones WebRTC del portal (telefono en el navegador)"
+# La clave SIP web de cada extension se deriva de TURN_SECRET (HMAC-SHA256); el portal calcula la misma.
+# El archivo generado contiene claves: queda en asterisk\conf\generado (ignorado por Git).
+function ClaveWeb([string]$ext) {
+    $h = New-Object System.Security.Cryptography.HMACSHA256
+    $h.Key = [Text.Encoding]::UTF8.GetBytes($turnSecret)
+    $b64 = [Convert]::ToBase64String($h.ComputeHash([Text.Encoding]::UTF8.GetBytes("sip-web:$ext")))
+    return ($b64.Substring(0, 24) -replace '[+/=]', 'x')
+}
+$extWeb = @(
+    @{ ext = "1001"; nombre = "Willian Antaurco" }, @{ ext = "1002"; nombre = "Rosell Pretel" },
+    @{ ext = "1003"; nombre = "Abdon Vallejo" },    @{ ext = "1004"; nombre = "Lucia Gil" },
+    @{ ext = "1005"; nombre = "Luis Paredes" }
+)
+New-Item -ItemType Directory -Force -Path "asterisk\conf\generado" | Out-Null
+$web = "; GENERADO por setup.ps1 - no editar ni subir a Git (contiene claves)`n; Extensiones WebRTC del portal: DTLS-SRTP + ICE (audio via coturn), DSCP EF`n"
+foreach ($w in $extWeb) {
+    $e = $w.ext
+    $web += @"
+
+[w$e]
+type=endpoint
+context=internos
+disallow=all
+allow=ulaw
+webrtc=yes
+dtls_auto_generate_cert=yes
+direct_media=no
+rtp_symmetric=yes
+force_rport=yes
+rewrite_contact=yes
+tos_audio=ef
+cos_audio=5
+auth=w$e
+aors=w$e
+callerid="$($w.nombre) (portal)" <$e>
+
+[w$e]
+type=auth
+auth_type=userpass
+username=w$e
+password=$(ClaveWeb $e)
+
+[w$e]
+type=aor
+max_contacts=1
+remove_existing=yes
+"@
+}
+$web | Set-Content "asterisk\conf\generado\pjsip_webrtc.conf" -Encoding ascii
+if (-not ((Get-Content $pj -Raw) -match 'tryinclude openpulse/pjsip_webrtc.conf')) {
+    Add-Content $pj "`n#tryinclude openpulse/pjsip_webrtc.conf" -Encoding ascii
+}
+Ok "Extensiones web w1001-w1005 listas (suenan junto con Linphone)"
 
 # ---------------------------------------------------------------- 3. Contenedores
 Paso "Levantando los contenedores de OpenPulse AI (la primera vez tarda unos minutos)"
@@ -252,7 +313,7 @@ Write-Host ""
 Write-Host "=====================================================================" -ForegroundColor Green
 Write-Host " ENTORNO OPENPULSE AI (TA3) LISTO PARA DEMO EN VIVO EN EL V305" -ForegroundColor Green
 Write-Host "=====================================================================" -ForegroundColor Green
-Write-Host " 0. PORTAL UNIFICADO:         http://${ip}:8090   o https://${ip}:8445 (HTTPS, para grabar audio)" -ForegroundColor Cyan
+Write-Host " 0. PORTAL UNIFICADO:         http://${ip}:8090   o https://${ip}:8445 (HTTPS: llamadas y grabacion de audio)" -ForegroundColor Cyan
 Write-Host " 1. Portal Nextcloud (HTTP):   http://${ip}:8080   (ideal para Collabora en LAN)"
 Write-Host " 2. Portal Nextcloud (HTTPS):  https://${ip}:8443  (vía proxy Caddy TLS)"
 Write-Host " 3. Consola Keycloak (SSO):    http://${ip}:8081   o https://${ip}:8444"

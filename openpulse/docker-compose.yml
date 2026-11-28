@@ -125,6 +125,7 @@ services:
       - ./asterisk/conf/extensions.conf:/etc/asterisk/extensions.conf
       - ./asterisk/conf/rtp.conf:/etc/asterisk/rtp.conf
       - ./asterisk/conf/http.conf:/etc/asterisk/http.conf
+      - ./asterisk/conf/generado:/etc/asterisk/openpulse   # pjsip_webrtc.conf generado por setup.ps1 (no se sube a Git)
       - ./asterisk/scripts:/opt/openpulse/scripts
     networks:
       - openpulse_net
@@ -142,6 +143,7 @@ services:
       - --fingerprint
       - --use-auth-secret
       - --static-auth-secret=${TURN_SECRET:-OpenPulseTurnSecret2026!}
+      - --allowed-peer-ip=172.16.0.0-172.31.255.255   # permite retransmitir audio WebRTC hacia Asterisk en la red Docker
       - --realm=openpulse.local
     networks:
       - openpulse_net
@@ -210,6 +212,7 @@ services:
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}
       WHISPER_URL: http://whisper:9000
       PORTAL_REQUIRE_LOGIN: ${PORTAL_REQUIRE_LOGIN:-true}
+      TURN_SECRET: ${TURN_SECRET:-OpenPulseTurnSecret2026!}   # credenciales TURN temporales + claves SIP web derivadas
     networks:
       - openpulse_net
 
