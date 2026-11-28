@@ -142,6 +142,31 @@ max_contacts=1
 remove_existing=yes
 "@
 }
+# Extension senuelo SOLO para la auditoria de hacking etico (scripts\5_seguridad_hacking_etico_real.ps1):
+# usa el mismo patron de clave que las extensiones reales y esta en el contexto bloqueado [default],
+# asi que aunque se comprometa no puede hacer llamadas.
+$web += @"
+
+[9999]
+type=endpoint
+context=default
+disallow=all
+allow=ulaw
+auth=9999
+aors=9999
+callerid="Auditoria (senuelo)" <9999>
+
+[9999]
+type=auth
+auth_type=userpass
+username=9999
+password=Clave9999!
+
+[9999]
+type=aor
+max_contacts=1
+remove_existing=yes
+"@
 $web | Set-Content "asterisk\conf\generado\pjsip_webrtc.conf" -Encoding ascii
 if (-not ((Get-Content $pj -Raw) -match 'tryinclude openpulse/pjsip_webrtc.conf')) {
     Add-Content $pj "`n#tryinclude openpulse/pjsip_webrtc.conf" -Encoding ascii

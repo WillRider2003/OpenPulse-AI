@@ -125,6 +125,8 @@ services:
       - ./asterisk/conf/extensions.conf:/etc/asterisk/extensions.conf
       - ./asterisk/conf/rtp.conf:/etc/asterisk/rtp.conf
       - ./asterisk/conf/http.conf:/etc/asterisk/http.conf
+      - ./asterisk/conf/logger.conf:/etc/asterisk/logger.conf   # messages.log -> fail2ban, security.log -> auditoria
+      - ./asterisk/fail2ban:/opt/openpulse/fail2ban:ro
       - ./asterisk/conf/generado:/etc/asterisk/openpulse   # pjsip_webrtc.conf generado por setup.ps1 (no se sube a Git)
       - ./asterisk/scripts:/opt/openpulse/scripts
     networks:
