@@ -1,0 +1,384 @@
+"""
+OpenPulse AI - Portal unificado de comunicaciones (FastAPI, MIT).
+
+Reune en un solo lugar, con el mismo inicio de sesion (Keycloak OIDC + TOTP):
+  * Telefonia IP (directorio de extensiones -> Linphone via enlaces sip:)
+  * Chat, video y presencia (Nextcloud Talk) y nube privada (Nextcloud + Collabora)
+  * Asistente de IA local (chat con Ollama) y actas de reunion con revision humana
+  * Estado de los servicios y accesos al monitoreo del SLA
+"""
+import asyncio
+import base64
+import datetime
+import hashlib
+import json
+import os
+import secrets
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+import httpx
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.sessions import SessionMiddleware
+
+import acta_core
+
+# ------------------------------------------------------------------ configuracion
+HOST_IP = os.environ.get("HOST_IP", "localhost")
+REQUIRE_LOGIN = os.environ.get("PORTAL_REQUIRE_LOGIN", "true").lower() != "false"
+KC_REALM_URL = os.environ.get("KC_REALM_URL", f"http://{HOST_IP}:8081/realms/openpulse")
+KC_CLIENT_ID = os.environ.get("KC_CLIENT_ID", "portal")
+NC_INTERNAL = os.environ.get("NC_INTERNAL_URL", "http://nextcloud")
+NC_PUBLIC = os.environ.get("NC_PUBLIC_URL", f"http://{HOST_IP}:8080")
+NC_BOT_USER = os.environ.get("NC_BOT_USER", "asistente")
+NC_BOT_PASSWORD = os.environ.get("NC_BOT_PASSWORD", "")
+TALK_ROOM_NAME = os.environ.get("TALK_ROOM_NAME", "Actas Andes")
+TALK_GROUP = os.environ.get("TALK_GROUP", "openpulse")
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://ollama:11434")
+OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen2.5:7b")
+WHISPER_URL = os.environ.get("WHISPER_URL", "http://whisper:9000")
+MAX_AUDIO_MB = int(os.environ.get("MAX_AUDIO_MB", "100"))
+
+EQUIPO = [
+    {"nombre": "Willian Antaurco", "rol": "Integración y SSO", "ext": "1001", "nc": "wantaurco", "kc": "willian.antaurco"},
+    {"nombre": "Rosell Pretel", "rol": "Voz y telefonía IP", "ext": "1002", "nc": "rpretel", "kc": "rosell.pretel"},
+    {"nombre": "Abdón Vallejo", "rol": "Video, chat y presencia", "ext": "1003", "nc": "avallejo", "kc": "abdon.vallejo"},
+    {"nombre": "Lucía Gil", "rol": "Documentos e IA", "ext": "1004", "nc": "lgil", "kc": "lucia.gil"},
+    {"nombre": "Luis Paredes", "rol": "QoS y monitoreo", "ext": "1005", "nc": "lparedes", "kc": "luis.paredes"},
+]
+
+ENLACES = {
+    "nextcloud": NC_PUBLIC,
+    "talk": f"{NC_PUBLIC}/apps/spreed",
+    "archivos": f"{NC_PUBLIC}/apps/files",
+    "nextcloud_https": f"https://{HOST_IP}:8443",
+    "grafana": f"http://{HOST_IP}:3000",
+    "prometheus": f"http://{HOST_IP}:9090/targets",
+    "uptime": f"http://{HOST_IP}:3001",
+    "keycloak_cuenta": f"{KC_REALM_URL}/account",
+}
+
+SISTEMA_CHAT = (
+    "Eres el Asistente OpenPulse del Estudio Contable Andes & Asociados S.A.C. Funcionas 100 % en el "
+    "servidor local de la empresa, sin internet, por confidencialidad. Respondes en espanol, de forma breve y clara.\n"
+    "Reglas: no inventes datos de clientes, montos, plazos ni normas. Si no sabes algo o no esta en el contexto, "
+    "dilo con honestidad. Para temas tributarios, da orientacion general y recomienda verificar con la normativa "
+    "vigente de SUNAT. Puedes ayudar a redactar correos, documentos y resumenes, y a usar la plataforma.\n\n"
+    "CONTEXTO DE LA PLATAFORMA:\n"
+    f"- Portal: este mismo sitio. Nextcloud (archivos, Talk, documentos con Collabora): {NC_PUBLIC}\n"
+    f"- Telefonia IP (Linphone): dominio {HOST_IP}:5070 (UDP) o {HOST_IP}:5061 (TLS), cifrado SRTP. "
+    "La extension 600 es la prueba de eco.\n"
+    "- Directorio: " + "; ".join(f"{p['nombre']} ({p['rol']}) ext. {p['ext']}" for p in EQUIPO) + ".\n"
+    "- Actas: en la seccion 'Asistente IA > Actas' se sube el audio, la IA genera un borrador y una persona "
+    "lo revisa antes de publicarlo en la sala de Talk."
+)
+
+app = FastAPI(title="OpenPulse AI - Portal", docs_url=None, redoc_url=None)
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=os.environ.get("PORTAL_SECRET") or secrets.token_urlsafe(32),
+    session_cookie="openpulse_portal",
+    same_site="lax",
+    max_age=8 * 3600,
+)
+STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+# ------------------------------------------------------------------ sesion / SSO (OIDC + PKCE)
+def usuario_actual(request: Request) -> dict:
+    usuario = request.session.get("usuario")
+    if usuario:
+        return usuario
+    if not REQUIRE_LOGIN:
+        return {"usuario": "invitado", "nombre": "Invitado (modo demo sin SSO)", "email": ""}
+    raise HTTPException(status_code=401, detail="Inicia sesion con Keycloak")
+
+
+def _base_url(request: Request) -> str:
+    return str(request.base_url).rstrip("/")
+
+
+@app.get("/auth/login")
+def login(request: Request):
+    verifier = secrets.token_urlsafe(64)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    state = secrets.token_urlsafe(24)
+    request.session["oidc"] = {"state": state, "verifier": verifier}
+    params = {
+        "client_id": KC_CLIENT_ID,
+        "response_type": "code",
+        "scope": "openid profile email",
+        "redirect_uri": f"{_base_url(request)}/auth/callback",
+        "state": state,
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+    }
+    return RedirectResponse(f"{KC_REALM_URL}/protocol/openid-connect/auth?{urllib.parse.urlencode(params)}")
+
+
+@app.get("/auth/callback")
+async def callback(request: Request, code: str = "", state: str = "", error: str = ""):
+    pendiente = request.session.pop("oidc", None)
+    if error or not pendiente or state != pendiente.get("state") or not code:
+        return RedirectResponse("/?error=sso")
+    async with httpx.AsyncClient(timeout=15) as cli:
+        tok = await cli.post(f"{KC_REALM_URL}/protocol/openid-connect/token", data={
+            "grant_type": "authorization_code",
+            "client_id": KC_CLIENT_ID,
+            "code": code,
+            "redirect_uri": f"{_base_url(request)}/auth/callback",
+            "code_verifier": pendiente["verifier"],
+        })
+        if tok.status_code != 200:
+            return RedirectResponse("/?error=token")
+        tokens = tok.json()
+        info = await cli.get(f"{KC_REALM_URL}/protocol/openid-connect/userinfo",
+                             headers={"Authorization": f"Bearer {tokens['access_token']}"})
+        if info.status_code != 200:
+            return RedirectResponse("/?error=userinfo")
+        datos = info.json()
+    request.session["usuario"] = {
+        "usuario": datos.get("preferred_username", ""),
+        "nombre": datos.get("name") or datos.get("preferred_username", ""),
+        "email": datos.get("email", ""),
+    }
+    request.session["id_token"] = tokens.get("id_token", "")
+    return RedirectResponse("/")
+
+
+@app.get("/auth/logout")
+def logout(request: Request):
+    id_token = request.session.get("id_token", "")
+    request.session.clear()
+    params = {"client_id": KC_CLIENT_ID, "post_logout_redirect_uri": f"{_base_url(request)}/"}
+    if id_token:
+        params["id_token_hint"] = id_token
+    return RedirectResponse(f"{KC_REALM_URL}/protocol/openid-connect/logout?{urllib.parse.urlencode(params)}")
+
+
+# ------------------------------------------------------------------ paginas y configuracion
+@app.get("/")
+def inicio():
+    return FileResponse(os.path.join(STATIC_DIR, "index.html"))
+
+
+@app.get("/api/yo")
+def yo(request: Request):
+    usuario = request.session.get("usuario")
+    if not usuario and not REQUIRE_LOGIN:
+        usuario = usuario_actual(request)
+    return {"autenticado": bool(usuario), "usuario": usuario, "requiere_login": REQUIRE_LOGIN}
+
+
+@app.get("/api/config")
+def config(_: dict = Depends(usuario_actual)):
+    return {
+        "host": HOST_IP,
+        "sip": {"udp": f"{HOST_IP}:5070", "tls": f"{HOST_IP}:5061", "eco": "600"},
+        "equipo": EQUIPO,
+        "enlaces": ENLACES,
+        "modelo": OLLAMA_MODEL,
+        "sala_actas": TALK_ROOM_NAME,
+    }
+
+
+# ------------------------------------------------------------------ estado de servicios
+SERVICIOS = [
+    ("nextcloud", "Nube privada", "Nextcloud · archivos, Talk y portal", "http", f"{NC_INTERNAL}/status.php"),
+    ("collabora", "Documentos", "Collabora Online · edición compartida", "http", "http://collabora:9980/hosting/discovery"),
+    ("keycloak", "Identidad", "Keycloak · SSO con doble factor", "http", "http://keycloak:8080/realms/openpulse"),
+    ("asterisk", "Telefonía IP", "Asterisk · SIP-TLS :5061", "tcp", ("asterisk", 5061)),
+    ("coturn", "Tiempo real", "coturn · TURN/STUN :3478", "tcp", ("coturn", 3478)),
+    ("ollama", "IA local", "Ollama · modelo de lenguaje", "ollama", f"{OLLAMA_URL}/api/tags"),
+    ("whisper", "Transcripción", "Whisper · voz a texto", "http", f"{WHISPER_URL}/health"),
+    ("grafana", "Tablero SLA", "Grafana OSS", "http", "http://grafana:3000/api/health"),
+    ("prometheus", "Métricas", "Prometheus", "http", "http://prometheus:9090/-/ready"),
+    ("uptime", "Disponibilidad", "Uptime Kuma", "http", "http://uptime-kuma:3001"),
+]
+
+
+async def _chequear(cli: httpx.AsyncClient, sid, nombre, detalle, tipo, destino) -> dict:
+    t0 = time.perf_counter()
+    estado, nota = "caido", ""
+    try:
+        if tipo == "tcp":
+            _, w = await asyncio.wait_for(asyncio.open_connection(*destino), timeout=3)
+            w.close()
+            estado = "ok"
+        else:
+            r = await cli.get(destino)
+            if r.status_code < 400:
+                estado = "ok"
+                if tipo == "ollama":
+                    modelos = [m.get("name", "") for m in r.json().get("models", [])]
+                    if OLLAMA_MODEL not in modelos:
+                        estado, nota = "degradado", f"falta descargar {OLLAMA_MODEL}"
+                    else:
+                        nota = OLLAMA_MODEL
+                elif tipo == "http" and sid == "whisper":
+                    nota = "modelo " + r.json().get("model", "?")
+            else:
+                nota = f"HTTP {r.status_code}"
+    except Exception as e:  # noqa: BLE001 - cualquier fallo de red = servicio caido
+        nota = type(e).__name__
+    return {"id": sid, "nombre": nombre, "detalle": detalle, "estado": estado, "nota": nota,
+            "ms": round((time.perf_counter() - t0) * 1000)}
+
+
+@app.get("/api/estado")
+async def estado(_: dict = Depends(usuario_actual)):
+    async with httpx.AsyncClient(timeout=4, follow_redirects=True) as cli:
+        res = await asyncio.gather(*[_chequear(cli, *s) for s in SERVICIOS])
+    return {"servicios": res, "hora": datetime.datetime.now().strftime("%H:%M:%S")}
+
+
+# ------------------------------------------------------------------ asistente IA (chat)
+@app.post("/api/chat")
+async def chat(request: Request, _: dict = Depends(usuario_actual)):
+    cuerpo = await request.json()
+    historial = [
+        {"role": m["role"], "content": str(m.get("content", ""))[:4000]}
+        for m in cuerpo.get("mensajes", [])[-16:]
+        if m.get("role") in ("user", "assistant")
+    ]
+    if not historial:
+        raise HTTPException(400, "Mensaje vacio")
+    payload = {
+        "model": OLLAMA_MODEL,
+        "messages": [{"role": "system", "content": SISTEMA_CHAT}] + historial,
+        "stream": True,
+        "options": {"temperature": 0.3, "num_ctx": 4096},
+    }
+
+    async def flujo():
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(600, connect=5)) as cli:
+                async with cli.stream("POST", f"{OLLAMA_URL}/api/chat", json=payload) as r:
+                    if r.status_code != 200:
+                        yield f"[Error: Ollama respondio HTTP {r.status_code}. ¿Descargaste {OLLAMA_MODEL}?]"
+                        return
+                    async for linea in r.aiter_lines():
+                        if not linea:
+                            continue
+                        dato = json.loads(linea)
+                        trozo = dato.get("message", {}).get("content", "")
+                        if trozo:
+                            yield trozo
+        except httpx.HTTPError:
+            yield "[Error: no se pudo conectar con Ollama. Enciende la IA con: docker compose --profile ia up -d]"
+
+    return StreamingResponse(flujo(), media_type="text/plain; charset=utf-8")
+
+
+# ------------------------------------------------------------------ actas: IA genera -> humano revisa -> se publica
+@app.post("/api/actas/procesar")
+def procesar_acta(audio: UploadFile | None = File(None), texto: str = Form(""),
+                  _: dict = Depends(usuario_actual)):
+    t0 = time.perf_counter()
+    info_stt = {}
+    if audio is not None and audio.filename:
+        datos = audio.file.read(MAX_AUDIO_MB * 1024 * 1024 + 1)
+        if len(datos) > MAX_AUDIO_MB * 1024 * 1024:
+            raise HTTPException(413, f"El audio supera {MAX_AUDIO_MB} MB")
+        ext = os.path.splitext(audio.filename)[1] or ".webm"
+        try:
+            info_stt = acta_core.transcribir(datos, ext, WHISPER_URL)
+        except (urllib.error.URLError, OSError) as e:
+            raise HTTPException(503, f"Whisper no responde ({e}). ¿Esta encendida la IA?")
+        if "error" in info_stt:
+            raise HTTPException(500, f"Whisper: {info_stt['error']}")
+        segmentos = info_stt.get("segments", [])
+        transcripcion = info_stt.get("text", "").strip()
+    elif texto.strip():
+        transcripcion = texto.strip()
+        segmentos = [{"start": "00:00:00", "end": "--:--:--", "text": transcripcion}]
+    else:
+        raise HTTPException(400, "Sube un audio o escribe el texto de la reunion")
+    if not transcripcion:
+        raise HTTPException(422, "Whisper no detecto voz en el audio")
+    try:
+        acta, t_llm = acta_core.generar_acta(transcripcion, OLLAMA_URL, OLLAMA_MODEL)
+    except (urllib.error.URLError, OSError) as e:
+        raise HTTPException(503, f"Ollama no responde ({e}). ¿Esta encendida la IA?")
+    return {
+        "transcripcion": transcripcion,
+        "segmentos": segmentos,
+        "acta": acta,
+        "metricas": {
+            "whisper_modelo": info_stt.get("model", "texto directo"),
+            "duracion_audio_s": info_stt.get("duration_sec", 0),
+            "stt_s": info_stt.get("elapsed_sec", 0),
+            "llm_s": t_llm,
+            "llm_modelo": OLLAMA_MODEL,
+            "total_s": round(time.perf_counter() - t0, 1),
+        },
+    }
+
+
+def _ocs(metodo: str, ruta: str, datos: dict | None = None) -> dict:
+    """Llamada a la API OCS de Nextcloud como la cuenta de servicio del asistente."""
+    cuerpo = urllib.parse.urlencode(datos).encode() if datos else None
+    cred = base64.b64encode(f"{NC_BOT_USER}:{NC_BOT_PASSWORD}".encode()).decode()
+    req = urllib.request.Request(f"{NC_INTERNAL}{ruta}", data=cuerpo, method=metodo, headers={
+        "OCS-APIRequest": "true",
+        "Accept": "application/json",
+        "Authorization": f"Basic {cred}",
+        "Content-Type": "application/x-www-form-urlencoded",
+    })
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.loads(r.read().decode() or "{}")
+
+
+def _sala_actas() -> str:
+    """Devuelve el token de la sala de Talk de actas; la crea (con el grupo openpulse) si no existe."""
+    salas = _ocs("GET", "/ocs/v2.php/apps/spreed/api/v4/room")["ocs"]["data"]
+    for s in salas:
+        if s.get("name") == TALK_ROOM_NAME or s.get("displayName") == TALK_ROOM_NAME:
+            return s["token"]
+    nueva = _ocs("POST", "/ocs/v2.php/apps/spreed/api/v4/room", {"roomType": 2, "roomName": TALK_ROOM_NAME})
+    token = nueva["ocs"]["data"]["token"]
+    _ocs("POST", f"/ocs/v2.php/apps/spreed/api/v4/room/{token}/participants",
+         {"newParticipant": TALK_GROUP, "source": "groups"})
+    return token
+
+
+@app.post("/api/actas/publicar")
+async def publicar_acta(request: Request, usuario: dict = Depends(usuario_actual)):
+    cuerpo = await request.json()
+    acta = cuerpo.get("acta") or {}
+    modo = cuerpo.get("modo", "borrador")
+    transcripcion = cuerpo.get("transcripcion", "")
+    titulo = (cuerpo.get("titulo") or "Reunión").strip()[:120]
+    if modo == "aprobada" and not cuerpo.get("revisado"):
+        raise HTTPException(400, "Para aprobar, confirma que revisaste el acta contra el audio")
+    if not NC_BOT_PASSWORD:
+        raise HTTPException(500, "Falta NC_BOT_PASSWORD en el contenedor del portal")
+    if transcripcion:  # recalcula el respaldo por si el revisor edito las citas
+        acta_core.marcar_respaldo(acta, transcripcion)
+    ahora = datetime.datetime.now().strftime("%d/%m/%Y %H:%M")
+    quien = f"{usuario.get('nombre')} ({usuario.get('usuario')})"
+    if modo == "aprobada":
+        cabecera = f"📝 **Acta aprobada — {titulo}**\nRevisada y aprobada por {quien} el {ahora}. Generada con IA local y verificada por una persona."
+        cuerpo_md = acta_core.acta_a_markdown(acta, tabla=False, marcas=False)
+    else:
+        cabecera = f"⚠️ **BORRADOR (pendiente de revisión) — {titulo}**\nEnviado por {quien} el {ahora}. Generado con IA local: no es un acta oficial hasta que una persona lo apruebe."
+        cuerpo_md = acta_core.acta_a_markdown(acta, tabla=False, marcas=True)
+    mensaje = f"{cabecera}\n\n{cuerpo_md}"[:31000]
+    try:
+        token = await asyncio.to_thread(_sala_actas)
+        await asyncio.to_thread(_ocs, "POST", f"/ocs/v2.php/apps/spreed/api/v1/chat/{token}", {"message": mensaje})
+    except urllib.error.HTTPError as e:
+        raise HTTPException(502, f"Nextcloud rechazo la publicacion (HTTP {e.code}). Revisa la cuenta '{NC_BOT_USER}'.")
+    except (urllib.error.URLError, OSError, KeyError) as e:
+        raise HTTPException(502, f"No se pudo publicar en Talk: {e}")
+    return {"ok": True, "sala": TALK_ROOM_NAME, "url": f"{NC_PUBLIC}/call/{token}"}
+
+
+@app.exception_handler(HTTPException)
+async def error_json(_: Request, exc: HTTPException):
+    return JSONResponse({"error": exc.detail}, status_code=exc.status_code)

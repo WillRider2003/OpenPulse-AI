@@ -101,6 +101,7 @@ services:
       - "8443:8443"
       - "8444:8444"
       - "9443:9443"
+      - "8445:8445"   # Portal unificado OpenPulse en HTTPS (necesario para grabar con el microfono)
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
@@ -184,6 +185,31 @@ services:
       - grafana_data:/var/lib/grafana
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    networks:
+      - openpulse_net
+
+  # Portal unificado OpenPulse (FastAPI, MIT): voz, chat/video, nube, asistente IA y SLA en un solo lugar
+  portal:
+    build: ./portal
+    restart: unless-stopped
+    depends_on:
+      - nextcloud
+      - keycloak
+    ports:
+      - "8090:8000"
+    environment:
+      HOST_IP: ${HOST_IP}
+      KC_REALM_URL: http://${HOST_IP}:8081/realms/openpulse
+      KC_CLIENT_ID: portal
+      NC_INTERNAL_URL: http://nextcloud
+      NC_PUBLIC_URL: http://${HOST_IP}:8080
+      NC_BOT_USER: asistente
+      NC_BOT_PASSWORD: ${USERS_PASSWORD}
+      TALK_ROOM_NAME: Actas Andes
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}
+      WHISPER_URL: http://whisper:9000
+      PORTAL_REQUIRE_LOGIN: ${PORTAL_REQUIRE_LOGIN:-true}
     networks:
       - openpulse_net
 

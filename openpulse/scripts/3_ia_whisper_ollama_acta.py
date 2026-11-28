@@ -21,155 +21,33 @@ la transcripcion. Los acuerdos sin respaldo se marcan con [!] para el revisor hu
 """
 import argparse
 import datetime
-import difflib
-import json
 import os
-import re
 import subprocess
+import sys
 import time
-import unicodedata
-import urllib.request
 
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_AUDIO = os.path.join(REPO_DIR, "scripts", "audio_prueba_reunion.wav")
 OUTPUT_ACTA = os.path.join(REPO_DIR, "Acta_Reunion_Andes_IA.md")
-WHISPER_URL = "http://127.0.0.1:9000/transcribe"
-OLLAMA_URL = "http://127.0.0.1:11434/api/generate"
+WHISPER_URL = "http://127.0.0.1:9000"
+OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen2.5:7b")
+
+# La logica de actas vive en portal/app/acta_core.py y la comparten este script y el portal web.
+sys.path.insert(0, os.path.join(REPO_DIR, "portal", "app"))
+from acta_core import acta_a_markdown, generar_acta, transcribir  # noqa: E402
+
 
 def transcribir_whisper_real(ruta_audio: str) -> dict:
     """Envia un archivo de audio real al contenedor local de Whisper (:9000)."""
     ext = os.path.splitext(ruta_audio)[1] or ".wav"
     with open(ruta_audio, "rb") as f:
-        audio_bytes = f.read()
-    req = urllib.request.Request(
-        WHISPER_URL,
-        data=audio_bytes,
-        headers={
-            "Content-Type": "application/octet-stream",
-            "X-File-Ext": ext
-        },
-        method="POST"
-    )
-    with urllib.request.urlopen(req, timeout=600) as resp:
-        return json.loads(resp.read().decode("utf-8"))
-
-# Esquema JSON que Ollama (>= 0.5) obliga a respetar: el modelo no puede "salirse" del formato.
-ESQUEMA_ACTA = {
-    "type": "object",
-    "properties": {
-        "resumen": {"type": "string"},
-        "temas": {"type": "array", "items": {"type": "string"}},
-        "acuerdos": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "accion": {"type": "string"},
-                    "responsable": {"type": "string"},
-                    "fecha": {"type": "string"},
-                    "cita": {"type": "string"}
-                },
-                "required": ["accion", "responsable", "fecha", "cita"]
-            }
-        }
-    },
-    "required": ["resumen", "temas", "acuerdos"]
-}
-
-SISTEMA_ACTA = (
-    "Eres el asistente de actas del Estudio Contable Andes & Asociados S.A.C. "
-    "Tu unica fuente de informacion es la TRANSCRIPCION que te entregan. Reglas obligatorias:\n"
-    "1. No inventes nombres, fechas, montos ni acuerdos. Si un dato no aparece en la transcripcion, escribe exactamente 'No mencionado'.\n"
-    "2. 'resumen': un parrafo breve y objetivo de lo que se hablo.\n"
-    "3. 'temas': lista corta de los temas tratados.\n"
-    "4. 'acuerdos': solo compromisos o tareas que se dijeron explicitamente. Si no hubo ninguno, devuelve una lista vacia.\n"
-    "5. 'responsable': el nombre tal como aparece en la transcripcion. Si el acuerdo es de todo el equipo, escribe 'Todos'.\n"
-    "6. 'cita': copia LITERAL (palabra por palabra) del fragmento de la transcripcion que respalda el acuerdo. No la parafrasees.\n"
-    "Responde siempre en espanol."
-)
-
-
-def _normalizar(texto: str) -> str:
-    """Minusculas, sin tildes ni signos: para comparar citas con la transcripcion."""
-    texto = unicodedata.normalize("NFKD", texto.lower())
-    texto = "".join(c for c in texto if not unicodedata.combining(c))
-    return " ".join(re.sub(r"[^a-z0-9]+", " ", texto).split())
-
-
-def verificar_cita(cita: str, transcripcion: str, umbral: float = 0.80) -> float:
-    """Devuelve el grado (0-1) en que la cita aparece en la transcripcion.
-
-    Primero busca la cita exacta (normalizada); si no, compara contra ventanas de
-    palabras del mismo largo y se queda con la mejor similitud (difflib).
-    """
-    c = _normalizar(cita)
-    t = _normalizar(transcripcion)
-    if not c or c in ("no mencionado",):
-        return 0.0
-    if c in t:
-        return 1.0
-    pc, pt = c.split(), t.split()
-    n = len(pc)
-    mejor = 0.0
-    for i in range(max(1, len(pt) - n + 1)):
-        ventana = " ".join(pt[i:i + n])
-        mejor = max(mejor, difflib.SequenceMatcher(None, c, ventana).ratio())
-        if mejor >= 0.99:
-            break
-    return round(mejor, 2)
+        return transcribir(f.read(), ext, WHISPER_URL)
 
 
 def resumir_ollama_real(transcripcion: str) -> tuple[dict, float]:
-    """Genera el acta estructurada con Ollama local y verifica cada cita contra la transcripcion."""
-    payload = json.dumps({
-        "model": OLLAMA_MODEL,
-        "system": SISTEMA_ACTA,
-        "prompt": f"TRANSCRIPCION:\n\"\"\"\n{transcripcion}\n\"\"\"",
-        "format": ESQUEMA_ACTA,
-        "stream": False,
-        "options": {"temperature": 0, "top_p": 0.9, "num_ctx": 8192, "num_predict": 1200, "seed": 42}
-    }).encode("utf-8")
-    t0 = time.perf_counter()
-    req = urllib.request.Request(
-        OLLAMA_URL,
-        data=payload,
-        headers={"Content-Type": "application/json"},
-        method="POST"
-    )
-    with urllib.request.urlopen(req, timeout=900) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-    elapsed = round(time.perf_counter() - t0, 2)
-    try:
-        acta = json.loads(data.get("response", "{}"))
-    except json.JSONDecodeError:
-        acta = {"resumen": data.get("response", "").strip(), "temas": [], "acuerdos": []}
-    for ac in acta.get("acuerdos", []):
-        ac["respaldo"] = verificar_cita(ac.get("cita", ""), transcripcion)
-        ac["verificado"] = ac["respaldo"] >= 0.80
-    return acta, elapsed
-
-
-def acta_a_markdown(acta: dict) -> str:
-    """Convierte el JSON del acta en Markdown legible, marcando lo no verificado."""
-    lineas = ["### Resumen ejecutivo", "", acta.get("resumen", "").strip() or "No mencionado", ""]
-    temas = acta.get("temas", [])
-    if temas:
-        lineas += ["### Temas tratados", ""] + [f"- {t}" for t in temas] + [""]
-    lineas += ["### Acuerdos y tareas", ""]
-    acuerdos = acta.get("acuerdos", [])
-    if not acuerdos:
-        lineas.append("_No se identificaron acuerdos explicitos en la transcripcion._")
-    else:
-        lineas += ["| # | Accion | Responsable | Fecha | Respaldo en el audio |", "|---|---|---|---|---|"]
-        for i, ac in enumerate(acuerdos, 1):
-            marca = "OK" if ac.get("verificado") else "[!] REVISAR"
-            cita = ac.get("cita", "").replace("|", "/")
-            lineas.append(
-                f"| {i} | {ac.get('accion', '')} | {ac.get('responsable', '')} | {ac.get('fecha', '')} "
-                f"| {marca} ({int(ac.get('respaldo', 0) * 100)} %): \"{cita}\" |"
-            )
-    return "\n".join(lineas)
+    """Genera el acta con Ollama local y verifica cada cita contra la transcripcion."""
+    return generar_acta(transcripcion, OLLAMA_URL, OLLAMA_MODEL)
 
 
 def publicar_acta_en_nextcloud(ruta_acta: str, nombre_archivo: str = "Acta_Reunion_Andes_IA.md"):

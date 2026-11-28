@@ -76,6 +76,13 @@ https://${ip}:9443, https://localhost:9443 {
 		header_up X-Forwarded-Proto https
 	}
 }
+
+https://${ip}:8445, https://localhost:8445 {
+	tls internal
+	reverse_proxy portal:8000 {
+		header_up X-Forwarded-Proto https
+	}
+}
 "@
 $caddyContent | Set-Content "caddy\Caddyfile" -Encoding ascii
 Ok "pjsip.conf y caddy/Caddyfile actualizados a $ip"
@@ -147,6 +154,30 @@ Paso "Conectando Nextcloud con Collabora Online (edicion compartida de documento
 occ richdocuments:activate-config "--wopi-url=http://${ip}:9980" "--callback-url=http://${ip}:8080"
 Ok "Collabora Online conectado con Nextcloud"
 
+Paso "Creando la cuenta de servicio 'asistente' (publica las actas aprobadas en Talk)"
+docker compose exec -T -u www-data -e "OC_PASS=$userPass" nextcloud php occ user:add --password-from-env "--display-name=Asistente OpenPulse" --group=openpulse asistente 2>$null
+Ok "Cuenta 'asistente' lista en el grupo openpulse"
+
+Paso "Aplicando la identidad visual OpenPulse AI en Nextcloud (Theming)"
+occ theming:config name "OpenPulse AI" 2>$null
+occ theming:config slogan "Comunicaciones unificadas, abiertas e inteligentes" 2>$null
+occ theming:config url "http://${ip}:8090" 2>$null
+occ theming:config primary_color "#115E59" 2>$null
+if ($LASTEXITCODE -ne 0) { occ theming:config color "#115E59" 2>$null }
+occ theming:config background backgroundColor 2>$null
+docker compose cp portal\app\static\logo.svg nextcloud:/tmp/openpulse-logo.svg 2>$null
+docker compose exec -T nextcloud chown www-data:www-data /tmp/openpulse-logo.svg 2>$null
+occ theming:config logo /tmp/openpulse-logo.svg 2>$null
+Ok "Nextcloud con nombre, color y logo de OpenPulse AI"
+
+Paso "Agregando el acceso 'Portal OpenPulse' al menu de Nextcloud (External sites)"
+occ app:install external 2>$null
+occ app:enable external 2>$null
+# JSON compacto y sin espacios (\u0020) para que PowerShell 5.1 no lo altere al pasarlo a docker
+$sitios = '{"1":{"id":1,"name":"Portal\u0020OpenPulse","url":"http://' + $ip + ':8090","lang":"","type":"link","device":"","icon":"external.svg","groups":[],"redirect":true}}'
+$sitios | docker compose exec -T -u www-data nextcloud sh -c 'set -f; php occ config:app:set external sites --value=$(cat)' 2>$null
+Ok "Boton 'Portal OpenPulse' visible en la barra superior de Nextcloud"
+
 # ---------------------------------------------------------------- 5. Keycloak (SSO + 2FA + Admin Nominal)
 Paso "Esperando a Keycloak"
 $kcListo = $false
@@ -186,6 +217,19 @@ if ($id) {
     Ok "Cliente OIDC nextcloud creado"
 }
 
+Paso "Creando el cliente OIDC 'portal' en Keycloak (publico con PKCE, para el portal unificado)"
+$clientePortal = '{"clientId":"portal","name":"Portal OpenPulse","enabled":true,"protocol":"openid-connect","publicClient":true,"standardFlowEnabled":true,"directAccessGrantsEnabled":false,"redirectUris":["http://' + $ip + ':8090/*","https://' + $ip + ':8445/*","http://localhost:8090/*","https://localhost:8445/*"],"webOrigins":["+"],"attributes":{"pkce.code.challenge.method":"S256","post.logout.redirect.uris":"+"}}'
+$existenteP = (kcadm get clients -r openpulse -q clientId=portal --fields id) -join ""
+$idP = $null
+if ($existenteP -match '"id"\s*:\s*"([^"]+)"') { $idP = $matches[1] }
+if ($idP) {
+    $clientePortal | docker compose exec -T keycloak /opt/keycloak/bin/kcadm.sh update "clients/$idP" -r openpulse -f -
+    Ok "Cliente OIDC portal actualizado"
+} else {
+    $clientePortal | docker compose exec -T keycloak /opt/keycloak/bin/kcadm.sh create clients -r openpulse -f -
+    Ok "Cliente OIDC portal creado"
+}
+
 Paso "Creando los 5 usuarios en Keycloak (con doble factor TOTP obligatorio)"
 foreach ($u in $usuarios) {
     $json = '{"username":"' + $u.kc + '","enabled":true,"emailVerified":true,"email":"' + $u.mail + '","firstName":"' + $u.first + '","lastName":"' + $u.last + '","requiredActions":["CONFIGURE_TOTP"]}'
@@ -208,6 +252,7 @@ Write-Host ""
 Write-Host "=====================================================================" -ForegroundColor Green
 Write-Host " ENTORNO OPENPULSE AI (TA3) LISTO PARA DEMO EN VIVO EN EL V305" -ForegroundColor Green
 Write-Host "=====================================================================" -ForegroundColor Green
+Write-Host " 0. PORTAL UNIFICADO:         http://${ip}:8090   o https://${ip}:8445 (HTTPS, para grabar audio)" -ForegroundColor Cyan
 Write-Host " 1. Portal Nextcloud (HTTP):   http://${ip}:8080   (ideal para Collabora en LAN)"
 Write-Host " 2. Portal Nextcloud (HTTPS):  https://${ip}:8443  (vía proxy Caddy TLS)"
 Write-Host " 3. Consola Keycloak (SSO):    http://${ip}:8081   o https://${ip}:8444"

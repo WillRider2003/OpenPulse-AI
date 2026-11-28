@@ -1,0 +1,430 @@
+/* OpenPulse AI - Portal unificado (sin dependencias externas) */
+"use strict";
+
+const ICONOS = {
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>',
+  phone: '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>',
+  msg: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>',
+  spark: '<path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/>',
+  chart: '<path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/>',
+  pulse: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  mic: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/>',
+  video: '<path d="m22 8-6 4 6 4V8Z"/><rect width="14" height="12" x="2" y="6" rx="2"/>',
+  file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/>',
+  ext: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  login: '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" x2="3" y1="12" y2="12"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>',
+  send: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  chev: '<path d="m9 18 6-6-6-6"/>',
+  globe: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+  menu: '<line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/>',
+  stop: '<rect width="14" height="14" x="5" y="5" rx="2"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+  plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
+};
+const PALETA = [["#e6f7f0", "#0f8a5f"], ["#e8f0fe", "#2563eb"], ["#f1ecfe", "#7c3aed"], ["#fff3e6", "#d97706"], ["#fdecef", "#be123c"]];
+const PAGINAS = { resumen: "Resumen", telefonia: "Telefonía", "chat-video": "Chat y video", nube: "Nube privada", asistente: "Asistente IA", operacion: "Operación y SLA" };
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const icon = (n) => `<svg class="i" viewBox="0 0 24 24">${ICONOS[n] || ""}</svg>`;
+const iniciales = (n) => String(n).split(/\s+/).filter((p) => /^[A-Za-zÁÉÍÓÚÑáéíóúñ]/.test(p)).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
+
+function pintarIconos(raiz = document) {
+  $$("svg[data-i]", raiz).forEach((s) => { s.setAttribute("viewBox", "0 0 24 24"); s.innerHTML = ICONOS[s.dataset.i] || ""; });
+}
+
+async function api(ruta, opciones = {}) {
+  const r = await fetch(ruta, { credentials: "same-origin", ...opciones });
+  if (r.status === 401) { mostrarGate(); throw new Error("Sesión expirada"); }
+  const tipo = r.headers.get("content-type") || "";
+  const datos = tipo.includes("json") ? await r.json() : await r.text();
+  if (!r.ok) throw new Error((datos && datos.error) || `Error HTTP ${r.status}`);
+  return datos;
+}
+
+/* ------------------------------------------------------------------ estado global */
+const S = { yo: null, cfg: null, chat: [], acta: null };
+
+/* ------------------------------------------------------------------ navegacion */
+function ir() {
+  const p = location.hash.slice(1) || "resumen";
+  const pagina = PAGINAS[p] ? p : "resumen";
+  if (!S.cfg) return;
+  $$("[data-page]").forEach((s) => s.classList.toggle("hidden", s.dataset.page !== pagina));
+  $$(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.p === pagina));
+  $("#crumb").textContent = PAGINAS[pagina];
+  $("#side").classList.remove("open");
+  if (pagina === "operacion" || pagina === "resumen") cargarEstado();
+  window.scrollTo(0, 0);
+}
+
+function mostrarGate(err) {
+  $$("[data-page]").forEach((s) => s.classList.add("hidden"));
+  $("#gate").classList.remove("hidden");
+  $("#crumb").textContent = "Acceso";
+  if (err) { $("#gateErr").textContent = err; $("#gateErr").classList.remove("hidden"); }
+  $("#userBox").innerHTML = `<a class="btn" href="/auth/login">${icon("login")}Conectar cuenta</a>`;
+}
+
+/* ------------------------------------------------------------------ arranque */
+async function iniciar() {
+  pintarIconos();
+  $("#menuBtn").onclick = () => $("#side").classList.toggle("open");
+  const qs = new URLSearchParams(location.search);
+  if (qs.get("error")) history.replaceState(null, "", "/" + location.hash);
+  try {
+    S.yo = await api("/api/yo");
+  } catch (e) { mostrarGate("No se pudo contactar al portal."); return; }
+  if (!S.yo.autenticado) {
+    mostrarGate(qs.get("error") ? "No se completó el inicio de sesión. Inténtalo de nuevo." : "");
+    return;
+  }
+  S.cfg = await api("/api/config");
+  const u = S.yo.usuario;
+  $("#userBox").innerHTML = `<div style="display:flex;align-items:center;gap:10px">
+      <div class="av" style="background:#e6f7f0;color:#0f8a5f">${esc(iniciales(u.nombre || u.usuario))}</div>
+      <div style="line-height:1.15"><b style="font-size:13px">${esc(u.nombre)}</b><br><span class="crumbs">${esc(u.usuario)}</span></div>
+      ${S.yo.requiere_login ? `<a class="btn sm" href="/auth/logout" title="Cerrar sesión">${icon("logout")}</a>` : ""}
+    </div>`;
+  $$("[data-link]").forEach((a) => { a.href = S.cfg.enlaces[a.dataset.link] || "#"; });
+  $$("[data-sala]").forEach((e) => { e.textContent = S.cfg.sala_actas; });
+  $$("[data-modelo]").forEach((e) => { e.textContent = S.cfg.modelo; });
+  pintarDirectorio();
+  $("#sipCfg").innerHTML = `<dt>Dominio (UDP)</dt><dd>${esc(S.cfg.sip.udp)}</dd><dt>Dominio (TLS)</dt><dd>${esc(S.cfg.sip.tls)}</dd>
+     <dt>Usuario</dt><dd>${esc(miExtension() || "tu extensión")}</dd><dt>Contraseña</dt><dd>la de tu extensión</dd><dt>Cifrado</dt><dd>SRTP</dd>`;
+  $$("[data-sip]").forEach((a) => { a.href = sip(a.dataset.sip); });
+  $$("[data-refresh]").forEach((b) => { b.onclick = cargarEstado; });
+  iniciarChat();
+  iniciarActas();
+  $$(".tabs button").forEach((b) => { b.onclick = () => tab(b.dataset.tab); });
+  window.addEventListener("hashchange", ir);
+  ir();
+  setInterval(() => { if (!document.hidden && ["", "#resumen", "#operacion"].includes(location.hash)) cargarEstado(); }, 30000);
+}
+
+const sip = (ext) => `sip:${ext}@${S.cfg.host}`;
+function miExtension() {
+  const u = S.yo && S.yo.usuario ? S.yo.usuario.usuario : "";
+  const p = S.cfg.equipo.find((x) => x.kc === u || x.nc === u);
+  return p ? p.ext : "";
+}
+
+function pintarDirectorio() {
+  const mia = miExtension();
+  const filas = S.cfg.equipo.map((p, i) => {
+    const [bg, fg] = PALETA[i % PALETA.length];
+    return `<div class="row"><div class="av" style="background:${bg};color:${fg}">${esc(iniciales(p.nombre))}</div>
+      <div class="who"><b>${esc(p.nombre)}${p.ext === mia ? '<span class="me">TÚ</span>' : ""}</b><span>${esc(p.rol)}</span></div>
+      <span class="ext">${esc(p.ext)}</span>
+      <a class="btn sm" href="${esc(sip(p.ext))}" ${p.ext === mia ? 'style="visibility:hidden"' : ""}>${icon("phone")}Llamar</a></div>`;
+  }).join("");
+  $("#dirResumen").innerHTML = filas;
+  $("#dirTel").innerHTML = filas;
+}
+
+function tab(nombre) {
+  $$(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === nombre));
+  $$("[data-tabp]").forEach((p) => p.classList.toggle("hidden", p.dataset.tabp !== nombre));
+}
+
+/* ------------------------------------------------------------------ estado de servicios */
+const TXT_ESTADO = { ok: "Disponible", degradado: "Degradado", caido: "Sin respuesta" };
+async function cargarEstado() {
+  if (!S.cfg) return;
+  let d;
+  try { d = await api("/api/estado"); } catch (e) { return; }
+  const clave = ["nextcloud", "asterisk", "ollama", "whisper"];
+  const ico = { nextcloud: "cloud", asterisk: "phone", ollama: "spark", whisper: "mic" };
+  $("#estadoResumen").innerHTML = d.servicios.filter((s) => clave.includes(s.id)).map((s) => `
+    <div class="row"><div class="ico g">${icon(ico[s.id])}</div>
+      <div class="who"><b>${esc(s.nombre)}</b><span>${esc(s.detalle)}${s.nota ? " · " + esc(s.nota) : ""}</span></div>
+      <span class="pill ${s.estado}">${TXT_ESTADO[s.estado]}</span></div>`).join("");
+  $("#estadoTabla").innerHTML = d.servicios.map((s) => `
+    <tr><td><b>${esc(s.nombre)}</b></td><td>${esc(s.detalle)}</td><td><span class="pill ${s.estado}">${TXT_ESTADO[s.estado]}</span></td>
+    <td style="font-family:var(--mono)">${s.ms} ms</td><td class="crumbs">${esc(s.nota)}</td></tr>`).join("");
+  $("#estadoHora").textContent = `Última comprobación: ${d.hora}`;
+}
+
+/* ------------------------------------------------------------------ chat con el asistente */
+function formato(t) {
+  return esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
+}
+
+function iniciarChat() {
+  const input = $("#chatIn");
+  $("#chatForm").onsubmit = (e) => { e.preventDefault(); enviarChat(); };
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviarChat(); } });
+  input.addEventListener("input", () => { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 140) + "px"; });
+  $$("#chips .chip").forEach((c) => { c.onclick = () => { input.value = c.textContent; enviarChat(); }; });
+  $("#chatClear").onclick = () => { S.chat = []; $("#msgs").innerHTML = ""; $("#msgs").append(vacio); $("#chips").classList.remove("hidden"); };
+  const vacio = $("#chatEmpty");
+}
+
+function burbuja(rol, texto) {
+  const d = document.createElement("div");
+  d.className = `msg ${rol}`;
+  d.innerHTML = formato(texto);
+  $("#msgs").append(d);
+  $("#msgs").scrollTop = $("#msgs").scrollHeight;
+  return d;
+}
+
+async function enviarChat() {
+  const input = $("#chatIn");
+  const texto = input.value.trim();
+  if (!texto || $("#chatSend").disabled) return;
+  input.value = ""; input.style.height = "auto";
+  $("#chatEmpty") && $("#chatEmpty").remove();
+  $("#chips").classList.add("hidden");
+  S.chat.push({ role: "user", content: texto });
+  burbuja("user", texto);
+  const b = burbuja("assistant", "");
+  b.classList.add("typing");
+  $("#chatSend").disabled = true;
+  let respuesta = "";
+  try {
+    const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mensajes: S.chat }) });
+    if (r.status === 401) { mostrarGate(); return; }
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const lector = r.body.getReader();
+    const dec = new TextDecoder();
+    for (;;) {
+      const { value, done } = await lector.read();
+      if (done) break;
+      respuesta += dec.decode(value, { stream: true });
+      b.innerHTML = formato(respuesta);
+      $("#msgs").scrollTop = $("#msgs").scrollHeight;
+    }
+    S.chat.push({ role: "assistant", content: respuesta });
+  } catch (e) {
+    b.innerHTML = formato(`[No se pudo obtener respuesta: ${e.message}]`);
+  } finally {
+    b.classList.remove("typing");
+    $("#chatSend").disabled = false;
+    input.focus();
+  }
+}
+
+/* ------------------------------------------------------------------ actas */
+const A = { archivo: null, url: null, grabador: null, trozos: [], t0: 0, timer: null };
+
+function pasos(n) {
+  $$(".step").forEach((s) => {
+    const k = +s.dataset.step;
+    s.classList.toggle("on", k === n);
+    s.classList.toggle("done", k < n);
+  });
+}
+
+function elegirArchivo(f) {
+  if (!f) return;
+  A.archivo = f;
+  if (A.url) URL.revokeObjectURL(A.url);
+  A.url = URL.createObjectURL(f);
+  $("#dropName").innerHTML = `${icon("check")} <b>${esc(f.name)}</b> · ${(f.size / 1048576).toFixed(1)} MB`;
+}
+
+function iniciarActas() {
+  const drop = $("#drop"), fileIn = $("#fileIn");
+  drop.onclick = () => fileIn.click();
+  fileIn.onchange = () => elegirArchivo(fileIn.files[0]);
+  drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+  drop.ondragleave = () => drop.classList.remove("over");
+  drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); elegirArchivo(e.dataTransfer.files[0]); };
+  $("#recBtn").onclick = alternarGrabacion;
+  $("#genBtn").onclick = generarActa;
+  $("#acAdd").onclick = () => { leerRevision(); S.acta.acta.acuerdos.push({ accion: "", responsable: "", fecha: "No mencionado", cita: "", respaldo: 0, verificado: false }); pintarAcuerdos(); };
+  $("#revOk").onchange = () => { $("#pubOk").disabled = !$("#revOk").checked; };
+  $("#pubOk").onclick = () => publicar("aprobada");
+  $("#pubDraft").onclick = () => publicar("borrador");
+  $("#dlMd").onclick = descargarMd;
+  $("#actaReset").onclick = () => { if (confirm("¿Descartar este borrador?")) reiniciarActa(); };
+  if (!window.isSecureContext) {
+    $("#recInfo").textContent = "Para grabar aquí entra por https://IP:8445 (el navegador exige HTTPS para el micrófono).";
+  }
+}
+
+async function alternarGrabacion() {
+  if (A.grabador && A.grabador.state === "recording") { A.grabador.stop(); return; }
+  if (!navigator.mediaDevices || !window.isSecureContext) {
+    alert("El navegador solo permite usar el micrófono por HTTPS. Entra al portal por https://<IP>:8445");
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    A.trozos = [];
+    A.grabador = new MediaRecorder(stream);
+    A.grabador.ondataavailable = (e) => { if (e.data.size) A.trozos.push(e.data); };
+    A.grabador.onstop = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      clearInterval(A.timer);
+      const blob = new Blob(A.trozos, { type: A.grabador.mimeType || "audio/webm" });
+      elegirArchivo(new File([blob], `grabacion_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.webm`, { type: blob.type }));
+      $("#recBtn").innerHTML = `${icon("mic")}Grabar de nuevo`;
+      $("#recInfo").textContent = "Grabación lista.";
+    };
+    A.grabador.start(1000);
+    A.t0 = Date.now();
+    $("#recBtn").innerHTML = `${icon("stop")}Detener`;
+    A.timer = setInterval(() => {
+      const s = Math.round((Date.now() - A.t0) / 1000);
+      $("#recInfo").innerHTML = `<span class="rec"><span class="dot"></span>Grabando ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}</span>`;
+    }, 500);
+  } catch (e) {
+    alert("No se pudo acceder al micrófono: " + e.message);
+  }
+}
+
+async function generarActa() {
+  const texto = $("#actaTexto").value.trim();
+  if (!A.archivo && !texto) { mostrarError("#genErr", "Sube o graba un audio, o pega el texto de la reunión."); return; }
+  $("#genErr").classList.add("hidden");
+  const fd = new FormData();
+  if (A.archivo) fd.append("audio", A.archivo, A.archivo.name); else fd.append("texto", texto);
+  $("#genBtn").disabled = true;
+  const t0 = Date.now();
+  const tick = setInterval(() => {
+    const s = Math.round((Date.now() - t0) / 1000);
+    const fase = A.archivo && s < 15 ? "Transcribiendo con Whisper" : `Redactando el borrador con ${S.cfg.modelo}`;
+    $("#genInfo").innerHTML = `<span class="rec"><span class="spinner"></span>${fase}… ${s} s</span>`;
+  }, 500);
+  try {
+    S.acta = await api("/api/actas/procesar", { method: "POST", body: fd });
+    S.acta.titulo = $("#actaTitulo").value.trim() || "Reunión";
+    mostrarRevision();
+  } catch (e) {
+    mostrarError("#genErr", e.message);
+  } finally {
+    clearInterval(tick);
+    $("#genBtn").disabled = false;
+    $("#genInfo").textContent = "";
+  }
+}
+
+function mostrarError(sel, msg) { const e = $(sel); e.textContent = msg; e.classList.remove("hidden"); }
+
+function mostrarRevision() {
+  const { acta, metricas, segmentos } = S.acta;
+  pasos(2);
+  $("#actaIn").classList.add("hidden");
+  $("#actaRev").classList.remove("hidden");
+  $("#pubMsg").classList.add("hidden");
+  $("#revOk").checked = false; $("#pubOk").disabled = true;
+  const ok = acta.acuerdos.filter((a) => a.verificado).length;
+  $("#metrics").innerHTML = [
+    ["Whisper", metricas.whisper_modelo], ["Audio", `${metricas.duracion_audio_s} s`], ["Transcripción", `${metricas.stt_s} s`],
+    ["LLM", metricas.llm_modelo], ["Redacción", `${metricas.llm_s} s`], ["Acuerdos con respaldo", `${ok}/${acta.acuerdos.length}`],
+  ].map(([k, v]) => `<span class="metric">${esc(k)}: <b>${esc(v)}</b></span>`).join("");
+  $("#revResumen").value = acta.resumen || "";
+  $("#revTemas").value = (acta.temas || []).join("; ");
+  pintarAcuerdos();
+  $("#trans").innerHTML = segmentos.map((s, i) =>
+    `<div class="seg" data-seg="${i}"><button data-t="${esc(s.start)}">${esc(s.start)}</button><span>${esc(s.text)}</span></div>`).join("");
+  $$("#trans [data-t]").forEach((b) => { b.onclick = () => reproducir(b.dataset.t); });
+  const pl = $("#player");
+  if (A.url) { pl.src = A.url; pl.classList.remove("hidden"); } else pl.classList.add("hidden");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function pintarAcuerdos() {
+  const filas = S.acta.acta.acuerdos.map((a, i) => `
+    <tr data-ac="${i}">
+      <td><input data-k="accion" value="${esc(a.accion)}"><div class="cita">“${esc(a.cita)}”</div></td>
+      <td><input data-k="responsable" value="${esc(a.responsable)}"></td>
+      <td><input data-k="fecha" value="${esc(a.fecha)}"></td>
+      <td><button class="badge ${a.verificado ? "ok" : "rev"}" data-buscar="${i}" title="Ver en la transcripción">${a.verificado ? "OK" : "REVISAR"} ${Math.round((a.respaldo || 0) * 100)} %</button></td>
+      <td><button class="btn sm danger" data-del="${i}" title="Quitar">${icon("trash")}</button></td>
+    </tr>`).join("");
+  $("#acBody").innerHTML = filas || `<tr><td colspan="5" class="crumbs">No se identificaron acuerdos explícitos.</td></tr>`;
+  $$("#acBody [data-del]").forEach((b) => { b.onclick = () => { leerRevision(); S.acta.acta.acuerdos.splice(+b.dataset.del, 1); pintarAcuerdos(); }; });
+  $$("#acBody [data-buscar]").forEach((b) => { b.onclick = () => resaltarCita(S.acta.acta.acuerdos[+b.dataset.buscar].cita); });
+}
+
+function leerRevision() {
+  const a = S.acta.acta;
+  a.resumen = $("#revResumen").value.trim();
+  a.temas = $("#revTemas").value.split(";").map((t) => t.trim()).filter(Boolean);
+  $$("#acBody tr[data-ac]").forEach((tr) => {
+    const ac = a.acuerdos[+tr.dataset.ac];
+    $$("input[data-k]", tr).forEach((inp) => { ac[inp.dataset.k] = inp.value.trim(); });
+  });
+  return a;
+}
+
+const norm = (t) => String(t).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+function resaltarCita(cita) {
+  const palabras = new Set(norm(cita).split(" ").filter((w) => w.length > 3));
+  let mejor = -1, puntaje = 0;
+  S.acta.segmentos.forEach((s, i) => {
+    const p = norm(s.text).split(" ").filter((w) => palabras.has(w)).length;
+    if (p > puntaje) { puntaje = p; mejor = i; }
+  });
+  $$("#trans .seg").forEach((s) => s.classList.remove("hl"));
+  if (mejor < 0) { alert("No se encontró ese texto en la transcripción: verifica el acuerdo escuchando el audio."); return; }
+  const el = $(`#trans [data-seg="${mejor}"]`);
+  el.classList.add("hl");
+  el.scrollIntoView({ block: "center", behavior: "smooth" });
+  reproducir(S.acta.segmentos[mejor].start);
+}
+
+function reproducir(hhmmss) {
+  const pl = $("#player");
+  if (!A.url || !hhmmss || hhmmss.includes("-")) return;
+  const [h, m, s] = hhmmss.split(":").map(Number);
+  pl.currentTime = h * 3600 + m * 60 + s;
+  pl.play();
+}
+
+async function publicar(modo) {
+  const acta = leerRevision();
+  const msg = $("#pubMsg");
+  msg.className = "alert hidden";
+  $("#pubOk").disabled = $("#pubDraft").disabled = true;
+  try {
+    const r = await api("/api/actas/publicar", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ acta, modo, revisado: $("#revOk").checked, titulo: S.acta.titulo, transcripcion: S.acta.transcripcion }),
+    });
+    pasos(modo === "aprobada" ? 4 : 2);
+    msg.className = "alert ok";
+    msg.innerHTML = `${modo === "aprobada" ? "Acta aprobada y publicada" : "Borrador enviado"} en la sala «${esc(r.sala)}». <a class="link" href="${esc(r.url)}" target="_blank" rel="noopener">Abrir en Talk</a>`;
+    pintarAcuerdos();
+  } catch (e) {
+    msg.className = "alert err";
+    msg.textContent = e.message;
+  } finally {
+    $("#pubDraft").disabled = false;
+    $("#pubOk").disabled = !$("#revOk").checked;
+  }
+}
+
+function descargarMd() {
+  const a = leerRevision();
+  const l = [`# Acta — ${S.acta.titulo}`, "", `> Generada con IA local (${S.cfg.modelo} + Whisper). ${$("#revOk").checked ? "Revisada por " + S.yo.usuario.nombre : "BORRADOR pendiente de revisión humana"}.`, "",
+    "## Resumen", "", a.resumen, "", "## Temas", "", ...a.temas.map((t) => `- ${t}`), "", "## Acuerdos", "",
+    "| # | Acción | Responsable | Fecha | Cita |", "|---|---|---|---|---|",
+    ...a.acuerdos.map((x, i) => `| ${i + 1} | ${x.accion} | ${x.responsable} | ${x.fecha} | "${(x.cita || "").replace(/\|/g, "/")}" |`), "",
+    "## Transcripción", "", ...S.acta.segmentos.map((s) => `- [${s.start}] ${s.text}`)];
+  const url = URL.createObjectURL(new Blob([l.join("\n")], { type: "text/markdown" }));
+  const enlace = Object.assign(document.createElement("a"), { href: url, download: `Acta_${S.acta.titulo.replace(/[^\w-]+/g, "_")}.md` });
+  enlace.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function reiniciarActa() {
+  S.acta = null; A.archivo = null;
+  $("#dropName").textContent = ""; $("#actaTexto").value = ""; $("#fileIn").value = "";
+  $("#actaRev").classList.add("hidden"); $("#actaIn").classList.remove("hidden");
+  pasos(1);
+}
+
+iniciar();
