@@ -28,6 +28,8 @@ const ICONOS = {
   shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
   plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
   trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
+  copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  mail: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
 };
 const PALETA = [["#e6f7f0", "#0f8a5f"], ["#e8f0fe", "#2563eb"], ["#f1ecfe", "#7c3aed"], ["#fff3e6", "#d97706"], ["#fdecef", "#be123c"]];
 const PAGINAS = { resumen: "Resumen", telefonia: "Telefonía", "chat-video": "Chat y video", nube: "Nube privada", asistente: "Asistente IA", operacion: "Operación y SLA" };
@@ -52,7 +54,7 @@ async function api(ruta, opciones = {}) {
 }
 
 /* ------------------------------------------------------------------ estado global */
-const S = { yo: null, cfg: null, chat: [], acta: null };
+const S = { yo: null, cfg: null, chat: [], acta: null, presencia: {} };
 
 /* ------------------------------------------------------------------ navegacion */
 function ir() {
@@ -64,7 +66,8 @@ function ir() {
   $("#crumb").textContent = PAGINAS[pagina];
   $("#side").classList.remove("open");
   if (pagina === "operacion" || pagina === "resumen") cargarEstado();
-  if (pagina === "chat-video") cargarPresencia();
+  if (pagina === "resumen" || pagina === "telefonia" || pagina === "chat-video") cargarPresencia();
+  if (pagina === "chat-video") cargarReunionesHoy();
   window.scrollTo(0, 0);
 }
 
@@ -167,8 +170,10 @@ function pintarDirectorio() {
   const mia = miExtension();
   const filas = S.cfg.equipo.map((p, i) => {
     const [bg, fg] = PALETA[i % PALETA.length];
-    return `<div class="row"><div class="av" style="background:${bg};color:${fg}">${esc(iniciales(p.nombre))}</div>
-      <div class="who"><b>${esc(p.nombre)}${p.ext === mia ? '<span class="me">TÚ</span>' : ""}</b><span>${esc(p.rol)}</span></div>
+    const e = S.presencia[p.nc];
+    const [txt, color] = e ? (ESTADOS[e.en_llamada ? "llamada" : e.estado] || ESTADOS.offline) : ["", "#9ca3af"];
+    return `<div class="row"><div class="av" style="background:${bg};color:${fg};position:relative">${esc(iniciales(p.nombre))}<span class="pres-dot" data-pres-dot="${esc(p.nc)}" style="background:${color}" title="${esc(txt || "Sin datos")}"></span></div>
+      <div class="who"><b>${esc(p.nombre)}${p.ext === mia ? '<span class="me">TÚ</span>' : ""}</b><span>${esc(p.rol)}${txt ? ` · <span class="pres-inline" data-pres-txt="${esc(p.nc)}" style="color:${color}">${esc(txt)}</span>` : `<span class="pres-inline" data-pres-txt="${esc(p.nc)}"></span>`}</span></div>
       <span class="ext">${esc(p.ext)}</span>
       <button class="btn sm" data-llamar="${esc(p.ext)}" ${p.ext === mia ? 'style="visibility:hidden"' : ""}>${icon("phone")}Llamar</button></div>`;
   }).join("");
@@ -489,6 +494,41 @@ const ESTADOS = {
   busy: ["Ocupado", "#7c3aed"], offline: ["Desconectado", "#9ca3af"], invisible: ["Desconectado", "#9ca3af"], llamada: ["En una llamada", "#7c3aed"],
 };
 
+function invitacionTexto(nombre, url) {
+  return `Hola, te invito a la videollamada «${nombre}» de OpenPulse AI (Estudio Contable Andes).\nIngresa desde tu navegador sin necesidad de cuenta:\n${url}`;
+}
+
+async function copiarTexto(texto, boton, etiquetaOk = "Copiado") {
+  try {
+    await navigator.clipboard.writeText(texto);
+  } catch (_) {
+    const tmp = document.createElement("textarea");
+    tmp.value = texto;
+    tmp.style.position = "fixed";
+    tmp.style.opacity = "0";
+    document.body.append(tmp);
+    tmp.select();
+    document.execCommand("copy");
+    tmp.remove();
+  }
+  if (boton) {
+    const prev = boton.innerHTML;
+    boton.innerHTML = `${icon("check")}${esc(etiquetaOk)}`;
+    setTimeout(() => { boton.innerHTML = prev; }, 2000);
+  }
+}
+
+function botonesCompartir(nombre, url) {
+  const txt = invitacionTexto(nombre, url);
+  const wa = `https://wa.me/?text=${encodeURIComponent(txt)}`;
+  const mail = `mailto:?subject=${encodeURIComponent("Invitación a videollamada · " + nombre)}&body=${encodeURIComponent(txt)}`;
+  return `<div class="share-acts">
+    <button class="btn sm" type="button" data-copiar-inv="${esc(txt)}">${icon("copy")}Copiar invitación</button>
+    <a class="btn sm wa" href="${esc(wa)}" target="_blank" rel="noopener">${icon("msg")}WhatsApp</a>
+    <a class="btn sm" href="${esc(mail)}">${icon("mail")}Correo</a>
+  </div>`;
+}
+
 function iniciarTalk() {
   // La ventana se abre en el clic (si no, el navegador la bloquea) y se le asigna la URL al recibirla
   const abrirCon = async (boton, pedir) => {
@@ -506,6 +546,10 @@ function iniciarTalk() {
       boton.disabled = false;
     }
   };
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-copiar-inv]");
+    if (b) { e.preventDefault(); copiarTexto(b.dataset.copiarInv, b, "Invitación copiada"); }
+  });
   $("#btnSalaActas").onclick = () => abrirCon($("#btnSalaActas"), () => api("/api/talk/sala-actas"));
   $("#btnReunion").onclick = async () => {
     const r = await abrirCon($("#btnReunion"), () => api("/api/talk/reunion", { method: "POST" }));
@@ -513,15 +557,40 @@ function iniciarTalk() {
     const info = $("#reunionInfo");
     info.className = "alert ok";
     info.innerHTML = `Sala creada: <b>${esc(r.nombre)}</b>. Pulsa <b>Iniciar llamada</b> en Talk. Enlace para invitar a un cliente (no necesita cuenta):
-      <div class="dial" style="margin-top:8px"><input class="in" id="reunionUrl" readonly value="${esc(r.url)}"><button class="btn sm" id="reunionCopiar">Copiar</button></div>`;
-    $("#reunionCopiar").onclick = async () => {
-      const inp = $("#reunionUrl");
-      try { await navigator.clipboard.writeText(inp.value); } catch (_) { inp.select(); document.execCommand("copy"); }
-      $("#reunionCopiar").textContent = "Copiado";
-    };
+      <div class="dial" style="margin-top:8px"><input class="in" id="reunionUrl" readonly value="${esc(r.url)}"><button class="btn sm" type="button" id="reunionCopiar">${icon("copy")}Copiar enlace</button></div>
+      <div style="margin-top:8px">${botonesCompartir(r.nombre, r.url)}</div>`;
+    $("#reunionCopiar").onclick = () => copiarTexto($("#reunionUrl").value, $("#reunionCopiar"), "Enlace copiado");
+    cargarReunionesHoy();
   };
+  $("#reunionesRefrescar").onclick = cargarReunionesHoy;
   $("#presRefrescar").onclick = cargarPresencia;
-  setInterval(() => { if (!document.hidden && location.hash === "#chat-video") cargarPresencia(); }, 30000);
+  setInterval(() => {
+    if (!document.hidden && ["", "#resumen", "#telefonia", "#chat-video"].includes(location.hash)) cargarPresencia();
+  }, 30000);
+}
+
+async function cargarReunionesHoy() {
+  const cont = $("#reunionesHoy");
+  if (!cont) return;
+  let d;
+  try { d = await api("/api/talk/reuniones-hoy"); } catch (e) {
+    cont.innerHTML = `<div class="row crumbs">No se pudieron cargar las salas de hoy: ${esc(e.message)}</div>`;
+    return;
+  }
+  $("#reunionesFecha").textContent = `Salas públicas de Talk · ${d.fecha}`;
+  if (!d.reuniones || !d.reuniones.length) {
+    cont.innerHTML = `<div class="row crumbs">Aún no se han creado salas de videollamada hoy. Pulsa <b>Nueva videollamada</b> arriba para generar una.</div>`;
+    return;
+  }
+  cont.innerHTML = d.reuniones.map((r) => `
+    <div class="row reunion-row">
+      <div class="ico p">${icon("video")}</div>
+      <div class="who"><b>${esc(r.nombre)}</b><span><a class="link" href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.url)}</a>${r.hora ? ` · última actividad ${esc(r.hora)}` : ""}</span></div>
+      <div class="share-acts">
+        <a class="btn sm mint" href="${esc(r.url)}" target="_blank" rel="noopener">${icon("ext")}Abrir</a>
+        ${botonesCompartir(r.nombre, r.url)}
+      </div>
+    </div>`).join("");
 }
 
 async function cargarPresencia() {
@@ -530,9 +599,11 @@ async function cargarPresencia() {
     $("#presencia").innerHTML = `<div class="row crumbs">No se pudo leer la presencia: ${esc(e.message)}</div>`;
     return;
   }
+  S.presencia = d.presencia || {};
+  pintarDirectorio();
   const mia = miExtension();
   $("#presencia").innerHTML = S.cfg.equipo.map((p, i) => {
-    const e = d.presencia[p.nc] || { estado: "offline" };
+    const e = S.presencia[p.nc] || { estado: "offline" };
     const [txt, color] = ESTADOS[e.en_llamada ? "llamada" : e.estado] || ESTADOS.offline;
     const [bg, fg] = PALETA[i % PALETA.length];
     const msg = [e.icono, e.mensaje].filter(Boolean).join(" ");

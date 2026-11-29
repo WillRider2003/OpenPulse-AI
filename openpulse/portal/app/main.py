@@ -453,7 +453,45 @@ async def nueva_reunion(usuario: dict = Depends(usuario_actual)):
         token = await asyncio.to_thread(crear)
     except (urllib.error.URLError, OSError, KeyError) as e:
         raise HTTPException(502, f"No se pudo crear la sala: {e}")
-    return {"nombre": nombre, "url": f"{NC_HTTPS}/call/{token}"}
+    return {"nombre": nombre, "token": token, "url": f"{NC_HTTPS}/call/{token}"}
+
+
+@app.get("/api/talk/reuniones-hoy")
+async def reuniones_hoy(_: dict = Depends(usuario_actual)):
+    """Lista las salas publicas de videollamada creadas o activas hoy en Nextcloud Talk."""
+    _exigir_bot()
+    try:
+        datos = await asyncio.to_thread(_ocs, "GET", "/ocs/v2.php/apps/spreed/api/v4/room")
+    except (urllib.error.URLError, OSError) as e:
+        raise HTTPException(502, f"No se pudieron listar las salas de hoy: {e}")
+    ahora = datetime.datetime.now()
+    etiqueta_hoy = ahora.strftime("%d/%m")
+    inicio_hoy = int(ahora.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
+    reuniones = []
+    for sala in datos.get("ocs", {}).get("data", []) or []:
+        if sala.get("type") != 3:
+            continue
+        nombre = sala.get("displayName") or sala.get("name") or ""
+        if nombre == TALK_ROOM_NAME:
+            continue
+        actividad = int(sala.get("lastActivity") or 0)
+        if etiqueta_hoy not in nombre and actividad < inicio_hoy:
+            continue
+        token = sala.get("token") or ""
+        if not token:
+            continue
+        hora = datetime.datetime.fromtimestamp(actividad).strftime("%H:%M") if actividad else ""
+        reuniones.append({
+            "nombre": nombre,
+            "token": token,
+            "url": f"{NC_HTTPS}/call/{token}",
+            "hora": hora,
+            "_ts": actividad,
+        })
+    reuniones.sort(key=lambda r: r["_ts"], reverse=True)
+    for r in reuniones:
+        r.pop("_ts", None)
+    return {"reuniones": reuniones, "fecha": ahora.strftime("%d/%m/%Y")}
 
 
 MENSAJES_ESTADO = {
