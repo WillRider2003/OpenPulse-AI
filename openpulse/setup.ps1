@@ -250,7 +250,7 @@ Ok "Cuenta 'asistente' lista en el grupo openpulse"
 Paso "Aplicando la identidad visual OpenPulse AI en Nextcloud (Theming)"
 occ theming:config name "OpenPulse AI" 2>$null
 occ theming:config slogan "Comunicaciones unificadas, abiertas e inteligentes" 2>$null
-occ theming:config url "http://${ip}:8090" 2>$null
+occ theming:config url "https://${ip}:8445" 2>$null   # HTTPS: el telefono del portal necesita el microfono
 occ theming:config primary_color "#115E59" 2>$null
 if ($LASTEXITCODE -ne 0) { occ theming:config color "#115E59" 2>$null }
 occ theming:config background backgroundColor 2>$null
@@ -263,7 +263,7 @@ Paso "Agregando el acceso 'Portal OpenPulse' al menu de Nextcloud (External site
 occ app:install external 2>$null
 occ app:enable external 2>$null
 # JSON compacto y sin espacios (\u0020) para que PowerShell 5.1 no lo altere al pasarlo a docker
-$sitios = '{"1":{"id":1,"name":"Portal\u0020OpenPulse","url":"http://' + $ip + ':8090","lang":"","type":"link","device":"","icon":"external.svg","groups":[],"redirect":true}}'
+$sitios = '{"1":{"id":1,"name":"Portal\u0020OpenPulse","url":"https://' + $ip + ':8445","lang":"","type":"link","device":"","icon":"external.svg","groups":[],"redirect":true}}'
 $sitios | docker compose exec -T -u www-data nextcloud sh -c 'set -f; php occ config:app:set external sites --value=$(cat)' 2>$null
 Ok "Boton 'Portal OpenPulse' visible en la barra superior de Nextcloud"
 
