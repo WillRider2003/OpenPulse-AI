@@ -91,11 +91,49 @@ async function iniciar() {
   }
   S.cfg = await api("/api/config");
   const u = S.yo.usuario;
-  $("#userBox").innerHTML = `<div style="display:flex;align-items:center;gap:10px">
-      <div class="av" style="background:#e6f7f0;color:#0f8a5f">${esc(iniciales(u.nombre || u.usuario))}</div>
-      <div style="line-height:1.15"><b style="font-size:13px">${esc(u.nombre)}</b><br><span class="crumbs">${esc(u.usuario)}</span></div>
-      ${S.yo.requiere_login ? `<a class="btn sm" href="/auth/logout" title="Cerrar sesión">${icon("logout")}</a>` : ""}
+
+  $("#userBox").innerHTML = `
+    <div class="user-menu">
+      <button class="user-trigger" id="userMenuBtn"
+        type="button" aria-expanded="false"
+        aria-controls="userMenu" aria-label="Abrir menú de usuario">
+        <div class="av">${esc(iniciales(u.nombre || u.usuario))}</div>
+        <div class="user-info">
+          <b>${esc(u.nombre || u.usuario)}</b>
+          <span>${esc(u.usuario)}</span>
+        </div>
+        ${icon("chev")}
+      </button>
+      <div class="user-dropdown hidden" id="userMenu">
+        <a class="account-link" href="${esc(S.cfg.enlaces.keycloak_cuenta || "#")}"
+          target="_blank" rel="noopener noreferrer">
+          ${icon("users")}
+          <span>Mi cuenta de Keycloak</span>
+          ${icon("ext")}
+        </a>
+        ${S.yo.requiere_login ? `
+          <a class="logout-link" href="/auth/logout">
+            ${icon("logout")}
+            <span>Cerrar sesión</span>
+          </a>
+        ` : ""}
+      </div>
     </div>`;
+  const userBtn = $("#userMenuBtn");
+  const userMenu = $("#userMenu");
+
+  userBtn.onclick = () => {
+    const abierto = userBtn.getAttribute("aria-expanded") === "true";
+    userBtn.setAttribute("aria-expanded", String(!abierto));
+    userMenu.classList.toggle("hidden", abierto);
+  };
+
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest(".user-menu")) {
+      userBtn.setAttribute("aria-expanded", "false");
+      userMenu.classList.add("hidden");
+    }
+  });
   $$("[data-link]").forEach((a) => { a.href = S.cfg.enlaces[a.dataset.link] || "#"; });
   $$("[data-sala]").forEach((e) => { e.textContent = S.cfg.sala_actas; });
   $$("[data-modelo]").forEach((e) => { e.textContent = S.cfg.modelo; });
