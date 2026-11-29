@@ -28,14 +28,21 @@ $clave = $cfg["USERS_PASSWORD"]; if (-not $clave) { $clave = "OpenPulse2026!" }
 $carpeta = "Respaldo_SLA"
 $archivo = "Cierre_mensual_cliente.md"
 $dav = "http://${ip}:8080/remote.php/dav/files/$Usuario"
-$auth = @{ Authorization = "Basic " + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("${Usuario}:$clave")) }
+$credencial = "${Usuario}:$clave"
+$tmp = Join-Path $env:TEMP "openpulse_respaldo"
+New-Item -ItemType Directory -Force -Path $tmp | Out-Null
 
-function Dav([string]$metodo, [string]$ruta, [string]$texto = $null) {
-    $p = @{ Uri = "$dav/$ruta"; Method = $metodo; Headers = $auth; UseBasicParsing = $true; ErrorAction = "Stop" }
-    if ($null -ne $texto) { $p.Body = [Text.Encoding]::UTF8.GetBytes($texto); $p.ContentType = "text/markdown; charset=utf-8" }
-    try { return Invoke-WebRequest @p } catch { return $_.Exception.Response }
+# WebDAV con curl.exe (incluido en Windows 10/11): devuelve el codigo HTTP exacto, tambien en PowerShell 5.1
+function Dav([string]$metodo, [string]$ruta, [string]$texto = $null, [string]$guardarEn = "NUL") {
+    $a = @("-s", "-u", $credencial, "-X", $metodo, "-o", $guardarEn, "-w", "%{http_code}")
+    if (-not [string]::IsNullOrEmpty($texto)) {   # ojo: un [string] que recibe $null llega como "" en PowerShell
+        $f = Join-Path $tmp "subida.md"
+        [IO.File]::WriteAllBytes($f, [Text.Encoding]::UTF8.GetBytes($texto))
+        $a += @("--data-binary", "@$f", "-H", "Content-Type: text/markdown; charset=utf-8")
+    }
+    $codigo = & curl.exe @a "$dav/$ruta"
+    return [int]("0" + ($codigo -join "").Trim())
 }
-function Codigo($r) { if ($r -and $r.StatusCode) { [int]$r.StatusCode } else { 0 } }
 
 # ----------------------------------------------------------------- 1. documento de trabajo
 Titulo "1. Documento de trabajo en Nextcloud ($Usuario/$carpeta/$archivo)"
@@ -43,8 +50,8 @@ Titulo "1. Documento de trabajo en Nextcloud ($Usuario/$carpeta/$archivo)"
 docker compose exec -T -u www-data nextcloud mkdir -p "/var/www/html/data/$Usuario/files/$carpeta" | Out-Null
 docker compose exec -T -u www-data nextcloud php occ files:scan --path="$Usuario/files/$carpeta" | Out-Null
 $v1 = "# Cierre mensual - cliente 042`n`nVersion 1 - $(Get-Date -Format 's')`n`nConciliacion bancaria revisada. Pendiente: declaracion mensual.`n"
-$r = Dav "PUT" "$carpeta/$archivo" $v1
-if ((Codigo $r) -notin 200, 201, 204) { Write-Host "  [!] No se pudo crear el documento (HTTP $(Codigo $r)). Revisa HOST_IP y USERS_PASSWORD en .env" -ForegroundColor Red; exit 1 }
+$c = Dav "PUT" "$carpeta/$archivo" $v1
+if ($c -notin 200, 201, 204) { Write-Host "  [!] No se pudo crear el documento (HTTP $c). Revisa HOST_IP y USERS_PASSWORD en .env" -ForegroundColor Red; exit 1 }
 $hashV1 = Sha ([Text.Encoding]::UTF8.GetBytes($v1))
 Write-Host "  [$(Hora)] Version 1 guardada. SHA-256: $($hashV1.Substring(0,16))..."
 
@@ -72,25 +79,31 @@ Write-Host "  [$(Hora)] Version 2 guardada (cambio NO incluido en la copia)."
 Titulo "4. Incidente: el documento se borra"
 Start-Sleep -Seconds 3
 $tIncidente = Get-Date
-$r = Dav "DELETE" "$carpeta/$archivo"
-$r = Dav "GET" "$carpeta/$archivo"
-Write-Host "  [$(Hora)] Documento borrado. Al pedirlo, Nextcloud responde HTTP $(Codigo $r)."
+$c = Dav "DELETE" "$carpeta/$archivo"
+$c = Dav "GET" "$carpeta/$archivo"
+Write-Host "  [$(Hora)] Documento borrado. Al pedirlo, Nextcloud responde HTTP $c (no encontrado)."
 
 # ----------------------------------------------------------------- 5. restauracion
 Titulo "5. Restauracion desde la copia de seguridad"
 $sw = [Diagnostics.Stopwatch]::StartNew()
 docker compose exec -T nextcloud sh -c "cd /var/www/html/data && tar xzf /tmp/respaldo_sla.tgz && chown -R www-data:www-data $Usuario/files/$carpeta" | Out-Null
 docker compose exec -T -u www-data nextcloud php occ files:scan --path="$Usuario/files/$carpeta" | Out-Null
-$ok = $false; $hashRest = ""
+$ok = $false; $hashRest = ""; $c = 0
+$bajada = Join-Path $tmp "restaurado.md"
 for ($i = 0; $i -lt 60; $i++) {
-    $r = Dav "GET" "$carpeta/$archivo"
-    if ((Codigo $r) -eq 200) { $hashRest = Sha $r.RawContentStream.ToArray(); $ok = $true; break }
+    $c = Dav "GET" "$carpeta/$archivo" $null $bajada
+    if ($c -eq 200) { $hashRest = Sha ([IO.File]::ReadAllBytes($bajada)); $ok = $true; break }
     Start-Sleep -Milliseconds 500
 }
 $sw.Stop()
 $rto = [math]::Round($sw.Elapsed.TotalSeconds, 2)
 $perdidos = [math]::Round(($tIncidente - $tCopia).TotalSeconds, 1)
-if (-not $ok) { Write-Host "  [!] El documento no volvio a estar disponible en 30 s." -ForegroundColor Red; exit 1 }
+if (-not $ok) {
+    Write-Host "  [!] El documento no volvio a estar disponible en 30 s (ultimo HTTP $c). Diagnostico:" -ForegroundColor Red
+    docker compose exec -T nextcloud ls -la "/var/www/html/data/$Usuario/files/$carpeta"
+    docker compose exec -T -u www-data nextcloud php occ files:scan --path="$Usuario/files/$carpeta"
+    exit 1
+}
 $igualV1 = $hashRest -eq $hashV1
 $igualV2 = $hashRest -eq $hashV2
 Write-Host "  [$(Hora)] Documento disponible otra vez por WebDAV (HTTP 200)."
