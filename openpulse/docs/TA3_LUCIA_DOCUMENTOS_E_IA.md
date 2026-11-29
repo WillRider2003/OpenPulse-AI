@@ -318,6 +318,50 @@ TURN. También se probó una llamada entrante contestada desde el portal.
   Development Edition 24.04.8.2"*.
 - Para que Collabora abra los documentos, siempre se entra con la IP del servidor, nunca con `localhost`.
 
+### 6.1 Tiempo de apertura de documentos (medido)
+
+Se midió desde el clic en el nombre del archivo hasta que Collabora avisa a la página que el documento
+terminó de cargar (mensaje `App_LoadingStatus: Document_Loaded`), con un medidor en la consola del
+navegador. Documento `Prueba.odt`, 14 aperturas seguidas en la PC del V305 (28/11/2026):
+
+| Indicador | Meta SLA | Medido |
+|---|---|---|
+| Apertura promedio | ≤ 5 s | **0,48 s** |
+| Mediana | — | 0,46 s |
+| Peor apertura (máximo) | ≤ 5 s | **0,62 s** (la primera, con Collabora recién usado) |
+| Mejor apertura | — | 0,44 s |
+
+Salvo la primera, son aperturas con Collabora ya en uso; una apertura "en frío" tras reiniciar
+Collabora sería más lenta y puede medirse aparte.
+
+> 📷 **FIGURA 11b (LG_04).** Consola con las 14 mediciones (`console.table(window.__tiempos)`).
+
+### 6.2 Edición simultánea
+
+Dos usuarios (`lgil` y `wantaurco`) editaron a la vez el mismo documento compartido con el
+grupo `openpulse`: cada uno ve el cursor del otro con su nombre y los cambios aparecen al instante.
+
+### 6.3 Copia de seguridad y restauración (RPO y RTO medidos)
+
+El script `scripts/6_respaldo_restauracion_real.ps1` reproduce un incidente real sobre un documento:
+crea la versión 1, hace la copia de seguridad (archivos con `tar` + base de datos con `pg_dump`),
+guarda una versión 2, borra el documento y lo restaura desde la copia, comprobando por WebDAV y con
+huella SHA-256 que vuelve exactamente la versión respaldada.
+
+| Indicador | Meta SLA | Medido (28/11/2026) |
+|---|---|---|
+| Duración de la copia (archivos + base de datos) | — | 0,75 s |
+| **RTO**: hasta que el documento vuelve a estar disponible | ≤ 4 h | **1,1 s** |
+| Integridad (SHA-256 restaurado = versión de la copia) | — | **Correcta** |
+| Trabajo perdido | RPO ≤ 24 h | Se perdió la versión 2, hecha 9 s después de la copia |
+
+**Lectura:** el RTO medido es el de **un documento**; restaurar el servidor completo toma más tiempo
+y debe medirse aparte. El RPO real lo fija la frecuencia de las copias: con copias diarias, lo
+máximo que se pierde es lo trabajado en las últimas 24 h, tal como se perdió la versión 2 en la prueba.
+
+> 📷 **FIGURA 11c (LG_06 / LG_07).** Resumen del script 6: copia, incidente (HTTP 404), restauración
+> (HTTP 200), integridad y RTO.
+
 > 📷 **FIGURA 11.** Un documento abierto a la vez desde dos o tres PCs del laboratorio, con los
 > cursores de cada persona editando en tiempo real.
 > 📷 **FIGURA 12.** Salida de `occ richdocuments:activate-config` con todas las verificaciones en ✓.
@@ -339,6 +383,8 @@ Audio de prueba: `scripts/audio_prueba_reunion.wav`, una reunión simulada de 27
 | Datos inventados por el modelo | 0 (escribió "No mencionado" donde no había fecha) |
 | Términos corregidos por el vocabulario del dominio | "Collabora Online" y "videollamada" bien escritos |
 | Publicación en Talk | Correcta, con nombre del revisor y fecha |
+| Apertura de documentos en Collabora (14 mediciones) | promedio 0,48 s, máximo 0,62 s (meta ≤ 5 s) |
+| RTO de un documento (copia + restauración real) | 1,1 s (meta ≤ 4 h), integridad verificada con SHA-256 |
 
 > 📷 **FIGURA 13.** Salida del script `3_ia_whisper_ollama_acta.py` con los tiempos y la línea
 > *"Verificacion de citas: 3/3 acuerdos respaldados por la transcripcion"*.
@@ -427,6 +473,8 @@ vería la IP real.
 | Al pulsar *Llamar* se abría Microsoft Teams | El portal estaba en HTTP y usaba el enlace `sip:`, que Windows asignaba a Teams | Entrar por HTTPS (`:8445`); el portal ahora explica el motivo en vez de abrir otra aplicación |
 | El teléfono web decía "Registro rechazado" con la clave correcta | El paquete de Asterisk cargaba también el canal antiguo `chan_sip`, que interceptaba los WebSocket | Desactivar `chan_sip` (obsoleto) con `modules.conf`; todo usa `chan_pjsip` |
 | "Permiso de micrófono denegado" | Permisos del navegador o del sistema sobre el micrófono | Revisar *Configuración del sitio → Micrófono* y la privacidad de Windows |
+| El script de respaldo decía "HTTP 0" y "no disponible" aunque la restauración había funcionado | En PowerShell, un parámetro `[string]` que recibe `$null` llega como cadena vacía, y las lecturas enviaban un cuerpo | Comparar con `IsNullOrEmpty` y usar `curl.exe`, que da el código HTTP exacto |
+| Una captura de coedición mostraba la contraseña de los usuarios escrita en el documento | Texto de prueba escrito al azar | Se repitió la captura sin datos sensibles (regla 4 del grupo) |
 | `https://IP:8443` mostraba "Client sent an HTTP request to an HTTPS server" | Nextcloud no confiaba en Caddy y redirigía a `http://` | `trusted_proxies` = red interna de Docker (ahora en `setup.ps1`) |
 | fail2ban no protegía nada | Estaba instalado pero nunca se iniciaba, y su configuración de Ubuntu dependía de systemd | Arranque en el contenedor con configuración propia que bloquea en nftables |
 
