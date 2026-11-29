@@ -11,9 +11,20 @@ import tempfile
 import time
 from faster_whisper import WhisperModel
 
-MODEL_NAME = os.environ.get("WHISPER_MODEL", "tiny")
-print(f"[OpenPulse Whisper] Cargando modelo '{MODEL_NAME}' (CPU int8, licencia MIT)...", flush=True)
-model = WhisperModel(MODEL_NAME, device="cpu", compute_type="int8")
+MODEL_NAME = os.environ.get("WHISPER_MODEL", "small")
+BEAM_SIZE = int(os.environ.get("WHISPER_BEAM_SIZE", "5"))
+CPU_THREADS = int(os.environ.get("WHISPER_THREADS", "8"))
+# Vocabulario del dominio: ayuda a Whisper a escribir bien nombres propios y terminos
+# del cliente en lugar de "adivinarlos" (una fuente comun de errores en el acta).
+INITIAL_PROMPT = os.environ.get(
+    "WHISPER_INITIAL_PROMPT",
+    "Reunion del Estudio Contable Andes & Asociados. Participan Willian Antaurco, "
+    "Rosell Pretel, Abdon Vallejo, Lucia Gil y Luis Paredes. Temas: SUNAT, PDT, "
+    "estados financieros, cierre mensual, Junta de Socios, videollamada, llamada cifrada, "
+    "Nextcloud, Collabora Online, Talk, Asterisk, Linphone, Keycloak, SLA."
+)
+print(f"[OpenPulse Whisper] Cargando modelo '{MODEL_NAME}' (CPU int8, beam={BEAM_SIZE}, VAD on, licencia MIT)...", flush=True)
+model = WhisperModel(MODEL_NAME, device="cpu", compute_type="int8", cpu_threads=CPU_THREADS)
 print(f"[OpenPulse Whisper] Modelo '{MODEL_NAME}' listo en :9000", flush=True)
 
 def fmt_ts(sec: float) -> str:
@@ -23,7 +34,7 @@ def fmt_ts(sec: float) -> str:
 class WhisperHandler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/health":
-            body = json.dumps({"status": "ok", "model": MODEL_NAME, "license": "MIT"}).encode("utf-8")
+            body = json.dumps({"status": "ok", "model": MODEL_NAME, "beam_size": BEAM_SIZE, "vad": True, "license": "MIT"}).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
@@ -49,12 +60,26 @@ class WhisperHandler(http.server.BaseHTTPRequestHandler):
             with tempfile.NamedTemporaryFile(delete=False, suffix=ext) as tmp:
                 tmp.write(data)
                 tmp_path = tmp.name
-            segments_iter, info = model.transcribe(tmp_path, language="es", beam_size=1)
+            # Ajustes anti-alucinacion:
+            #  - vad_filter: descarta silencios/ruido (Whisper tiende a "inventar" frases en silencio)
+            #  - condition_on_previous_text=False: evita bucles y repeticiones arrastradas
+            #  - temperature=0 y beam_size=5: decodificacion determinista y mas precisa
+            segments_iter, info = model.transcribe(
+                tmp_path,
+                language="es",
+                beam_size=BEAM_SIZE,
+                temperature=0.0,
+                vad_filter=True,
+                vad_parameters={"min_silence_duration_ms": 500},
+                condition_on_previous_text=False,
+                initial_prompt=INITIAL_PROMPT,
+            )
             segments = []
             full_text = []
             for seg in segments_iter:
                 txt = seg.text.strip()
-                if txt:
+                # Descarta segmentos que el modelo marca como probable "no habla"
+                if txt and not (seg.no_speech_prob > 0.6 and seg.avg_logprob < -1.0):
                     segments.append({
                         "start": fmt_ts(seg.start),
                         "end": fmt_ts(seg.end),

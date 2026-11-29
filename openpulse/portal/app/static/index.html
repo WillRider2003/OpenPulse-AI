@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpenPulse AI · Portal</title>
+  <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<div class="app">
+  <aside class="side" id="side">
+    <div class="brand">
+      <img src="/static/logo.svg" alt="">
+      <div><b>OpenPulse <span>AI</span></b><small>REDES UNIFICADAS</small></div>
+    </div>
+    <div class="nav-title">ESPACIO DE TRABAJO</div>
+    <nav class="nav">
+      <a href="#resumen" data-p="resumen"><svg class="i" data-i="grid"></svg>Resumen</a>
+      <a href="#telefonia" data-p="telefonia"><svg class="i" data-i="phone"></svg>Telefonía</a>
+      <a href="#chat-video" data-p="chat-video"><svg class="i" data-i="msg"></svg>Chat y video</a>
+      <a href="#nube" data-p="nube"><svg class="i" data-i="cloud"></svg>Nube privada</a>
+      <a href="#asistente" data-p="asistente"><svg class="i" data-i="spark"></svg>Asistente IA</a>
+    </nav>
+    <div class="nav-title">OPERACIÓN</div>
+    <nav class="nav">
+      <a href="#operacion" data-p="operacion"><svg class="i" data-i="chart"></svg>Operación y SLA</a>
+    </nav>
+    <div class="side-foot">
+      <div class="ic"><svg class="i" data-i="globe"></svg></div>
+      <div><b>Proyecto TEL139</b><span>Equipo OpenPulse AI · PUCP</span></div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="top">
+      <button class="btn sm menu-btn" id="menuBtn" aria-label="Menú"><svg class="i" data-i="menu"></svg></button>
+      <div class="crumbs"><span>Espacio Andes &nbsp;›&nbsp; </span><b id="crumb">Resumen</b></div>
+      <div class="sp"></div>
+      <div id="userBox"></div>
+    </header>
+
+    <main class="content">
+      <!-- acceso -->
+      <section id="gate" class="card gate hidden">
+        <img src="/static/logo.svg" alt="">
+        <h2>Conecta tu cuenta</h2>
+        <p>Inicia sesión con tu usuario del Estudio (Keycloak con doble factor). Es el mismo acceso de Nextcloud.</p>
+        <a class="btn mint" href="/auth/login"><svg class="i" data-i="login"></svg>Iniciar sesión con Keycloak</a>
+        <div id="gateErr" class="alert err hidden"></div>
+      </section>
+
+      <!-- RESUMEN -->
+      <section data-page="resumen" class="hidden">
+        <div class="hero">
+          <div>
+            <div class="tag">ESTUDIO CONTABLE ANDES</div>
+            <h1>Comunicaciones<br>unificadas<span>.</span></h1>
+            <p>Conecta con tu equipo, colabora en la nube privada y convierte tus reuniones en acuerdos.</p>
+            <div class="acts">
+              <a class="btn mint" href="#telefonia"><svg class="i" data-i="phone"></svg>Llamar</a>
+              <a class="btn ghost-dark" data-link="nextcloud" target="_blank" rel="noopener"><svg class="i" data-i="cloud"></svg>Ir a la nube</a>
+            </div>
+          </div>
+          <div class="orbit">
+            <div class="ring" style="width:190px;height:190px"></div>
+            <div class="ring" style="width:120px;height:120px"></div>
+            <div class="core"><svg class="i" data-i="pulse"></svg></div>
+            <div class="node" style="left:22%;top:8%"><svg class="i" data-i="phone"></svg></div>
+            <div class="node" style="right:18%;top:2%"><svg class="i" data-i="msg"></svg></div>
+            <div class="node" style="left:17%;bottom:10%"><svg class="i" data-i="cloud"></svg></div>
+            <div class="node" style="right:14%;bottom:16%"><svg class="i" data-i="spark"></svg></div>
+          </div>
+        </div>
+
+        <h2 class="sec">Herramientas de trabajo</h2>
+        <p class="sub">Elige cómo quieres conectar con tu equipo.</p>
+        <div class="grid g4">
+          <a class="card tool" href="#telefonia"><div class="ico g"><svg class="i" data-i="phone"></svg></div><svg class="i chev" data-i="chev"></svg><h4>Telefonía IP</h4><p>Extensiones y prueba de eco</p></a>
+          <a class="card tool" href="#chat-video"><div class="ico b"><svg class="i" data-i="video"></svg></div><svg class="i chev" data-i="chev"></svg><h4>Chat y video</h4><p>Conversaciones y salas de Talk</p></a>
+          <a class="card tool" href="#nube"><div class="ico p"><svg class="i" data-i="cloud"></svg></div><svg class="i chev" data-i="chev"></svg><h4>Nube privada</h4><p>Archivos y edición colaborativa</p></a>
+          <a class="card tool" href="#asistente"><div class="ico o"><svg class="i" data-i="spark"></svg></div><svg class="i chev" data-i="chev"></svg><h4>Asistente IA</h4><p>Chat, transcripciones y actas</p></a>
+        </div>
+
+        <div class="grid g-7-5" style="margin-top:16px">
+          <div class="card">
+            <div class="card-h"><div class="ico g"><svg class="i" data-i="users"></svg></div><div><h3>Equipo OpenPulse AI</h3><p>Directorio de extensiones</p></div><div class="sp"></div><a class="link" href="#telefonia">Ver directorio</a></div>
+            <div id="dirResumen"></div>
+          </div>
+          <div class="card">
+            <div class="card-h"><div class="ico g"><svg class="i" data-i="pulse"></svg></div><div><h3>Estado de servicios</h3><p>Comprobaciones desde el portal</p></div><div class="sp"></div><button class="btn sm" data-refresh title="Actualizar"><svg class="i" data-i="refresh"></svg></button></div>
+            <div id="estadoResumen"></div>
+            <div class="row"><a class="link" href="#operacion">Ver operación y SLA</a></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TELEFONIA -->
+      <section data-page="telefonia" class="hidden">
+        <h1 class="page">Telefonía IP</h1>
+        <p class="lead">Llama a tu equipo directamente desde el portal. La voz va cifrada de extremo a extremo hasta la central (DTLS-SRTP en el navegador, SRTP en Linphone).</p>
+        <div class="card" style="margin-bottom:16px">
+          <div class="card-h"><div class="ico g"><svg class="i" data-i="phone"></svg></div><div><h3>Teléfono del portal</h3><p>Llama y recibe llamadas desde el navegador (WebRTC)</p></div><div class="sp"></div><span class="pill wait" id="telEstado">Iniciando…</span></div>
+          <div class="card-b">
+            <form class="dial" id="telForm">
+              <input class="in" id="telNum" placeholder="Extensión: 1001 a 1005, o 600 para la prueba de eco" inputmode="numeric" autocomplete="off">
+              <button class="btn mint" id="telLlamar"><svg class="i" data-i="phone"></svg>Llamar</button>
+            </form>
+            <p class="note" id="telNota" style="margin-top:12px">Tu extensión suena a la vez aquí y en Linphone: contesta donde prefieras. Si el portal no puede llamar, te ofrecerá abrir Linphone.</p>
+          </div>
+        </div>
+        <div class="grid g-7-5">
+          <div class="card">
+            <div class="card-h"><div class="ico g"><svg class="i" data-i="users"></svg></div><div><h3>Directorio</h3><p>Extensiones 1001 a 1005</p></div></div>
+            <div id="dirTel"></div>
+            <div class="row"><div class="av" style="background:#fff3e6;color:#d97706">600</div><div class="who"><b>Prueba de eco</b><span>Escucha tu propia voz: comprueba micrófono, audio y cifrado</span></div><button class="btn sm" data-llamar="600"><svg class="i" data-i="phone"></svg>Llamar</button></div>
+          </div>
+          <div class="card">
+            <div class="card-h"><div class="ico b"><svg class="i" data-i="shield"></svg></div><div><h3>También con Linphone</h3><p>Para el celular o el escritorio</p></div></div>
+            <div class="card-b">
+              <dl class="kv" id="sipCfg"></dl>
+              <p class="note" style="margin-top:14px">Activa <b>SRTP</b> en <i>Preferencias → Llamadas → Cifrado de medios</i> y deja el códec <b>PCMU</b> habilitado. Linphone y el portal pueden estar conectados a la vez con la misma extensión.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- CHAT Y VIDEO -->
+      <section data-page="chat-video" class="hidden">
+        <h1 class="page">Chat, video y presencia</h1>
+        <p class="lead">Nextcloud Talk con tu misma cuenta: mensajería persistente, videollamadas WebRTC y estados de disponibilidad.</p>
+        <div class="grid g3">
+          <a class="card tool" data-link="talk" target="_blank" rel="noopener"><div class="ico b"><svg class="i" data-i="msg"></svg></div><svg class="i chev" data-i="ext"></svg><h4>Abrir Talk</h4><p>Todas tus conversaciones del equipo y con clientes</p></a>
+          <button class="card tool" id="btnReunion" type="button"><div class="ico p"><svg class="i" data-i="video"></svg></div><svg class="i chev" data-i="plus"></svg><h4>Nueva videollamada</h4><p>Crea una sala ahora y comparte el enlace con un cliente</p></button>
+          <button class="card tool" id="btnSalaActas" type="button"><div class="ico o"><svg class="i" data-i="file"></svg></div><svg class="i chev" data-i="ext"></svg><h4>Sala «<span data-sala></span>»</h4><p>Entra directo a las actas aprobadas</p></button>
+        </div>
+        <div id="reunionInfo" class="alert hidden"></div>
+
+        <div class="card" style="margin-top:16px">
+          <div class="card-h"><div class="ico g"><svg class="i" data-i="users"></svg></div><div><h3>Equipo · presencia en vivo</h3><p id="presHora">Estados de Nextcloud</p></div><div class="sp"></div><button class="btn sm" id="presRefrescar" title="Actualizar"><svg class="i" data-i="refresh"></svg></button></div>
+          <div id="presencia"><div class="row crumbs">Cargando…</div></div>
+        </div>
+        <p class="note" style="margin-top:16px">La presencia es automática: al entrar a una llamada de Talk tu estado pasa a <b>En una llamada</b>. Puedes fijar <b>No molestar</b> o un mensaje desde tu avatar en Nextcloud. Las videollamadas se abren por <b>HTTPS</b> (el navegador solo permite la cámara en conexiones seguras) y atraviesan NAT gracias a <b>coturn</b> (TURN/STUN :3478).</p>
+      </section>
+
+      <!-- NUBE -->
+      <section data-page="nube" class="hidden">
+        <h1 class="page">Nube privada</h1>
+        <p class="lead">Los archivos del Estudio viven en el servidor de la oficina. Los documentos se editan entre varias personas a la vez con Collabora Online.</p>
+        <div class="grid g3">
+          <a class="card tool" data-link="archivos" target="_blank" rel="noopener"><div class="ico p"><svg class="i" data-i="cloud"></svg></div><svg class="i chev" data-i="ext"></svg><h4>Mis archivos</h4><p>Carpetas personales y compartidas</p></a>
+          <a class="card tool" data-link="archivos" target="_blank" rel="noopener"><div class="ico g"><svg class="i" data-i="file"></svg></div><svg class="i chev" data-i="ext"></svg><h4>Nuevo documento</h4><p>+ Nuevo → Documento, hoja de cálculo o presentación</p></a>
+          <a class="card tool" data-link="nextcloud_https" target="_blank" rel="noopener"><div class="ico b"><svg class="i" data-i="shield"></svg></div><svg class="i chev" data-i="ext"></svg><h4>Acceso seguro HTTPS</h4><p>Por el proxy Caddy (:8443)</p></a>
+        </div>
+        <p class="note" style="margin-top:16px">Para que Collabora abra los documentos entra siempre con la IP del servidor, nunca con <code>localhost</code>.</p>
+      </section>
+
+      <!-- ASISTENTE -->
+      <section data-page="asistente" class="hidden">
+        <h1 class="page">Asistente IA local</h1>
+        <p class="lead">Se ejecuta en el servidor del Estudio (<span data-modelo></span> + Whisper). Ningún dato sale a internet.</p>
+        <div class="tabs">
+          <button data-tab="chat" class="on"><svg class="i" data-i="spark"></svg>Chat</button>
+          <button data-tab="actas"><svg class="i" data-i="file"></svg>Actas de reunión</button>
+        </div>
+
+        <div data-tabp="chat" class="card chat">
+          <div class="msgs" id="msgs">
+            <div class="empty" id="chatEmpty">
+              <div class="ico o"><svg class="i" data-i="spark"></svg></div>
+              <b>¿En qué te ayudo?</b>
+              <p>Pregunta por la plataforma, pide un borrador de correo o un resumen. Si no sé algo, te lo diré.</p>
+            </div>
+          </div>
+          <div class="chips" id="chips">
+            <button class="chip">¿Cuál es la extensión de Rosell?</button>
+            <button class="chip">Redacta un correo recordando a un cliente enviar sus comprobantes del mes</button>
+            <button class="chip">¿Cómo configuro Linphone con cifrado?</button>
+          </div>
+          <form class="composer" id="chatForm">
+            <textarea id="chatIn" placeholder="Escribe tu mensaje… (Enter para enviar, Shift+Enter para nueva línea)" rows="1"></textarea>
+            <button class="btn sm" type="button" id="chatClear" title="Nueva conversación"><svg class="i" data-i="trash"></svg></button>
+            <button class="btn mint" id="chatSend"><svg class="i" data-i="send"></svg>Enviar</button>
+          </form>
+        </div>
+
+        <div data-tabp="actas" class="hidden">
+          <div class="steps">
+            <div class="step on" data-step="1"><b>1</b>La IA genera</div>
+            <div class="step" data-step="2"><b>2</b>Una persona revisa</div>
+            <div class="step" data-step="3"><b>3</b>Se publica en Talk</div>
+          </div>
+
+          <div class="card" id="actaIn">
+            <div class="card-h"><div class="ico o"><svg class="i" data-i="mic"></svg></div><div><h3>Audio de la reunión</h3><p>WAV, MP3, M4A, OGG o WEBM · también puedes grabar aquí</p></div></div>
+            <div class="card-b">
+              <label class="f" for="actaTitulo">Título</label>
+              <input class="in" id="actaTitulo" placeholder="Ej.: Comité de cierre tributario – noviembre">
+              <label class="f">Audio</label>
+              <div class="drop" id="drop"><svg class="i" data-i="upload"></svg><div><b>Arrastra el audio aquí</b> o haz clic para elegirlo</div><div id="dropName" style="margin-top:6px"></div></div>
+              <input type="file" id="fileIn" accept="audio/*,video/webm,.m4a,.wav,.mp3,.ogg,.webm" class="hidden">
+              <div style="display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap">
+                <button class="btn" id="recBtn" type="button"><svg class="i" data-i="mic"></svg>Grabar desde el micrófono</button>
+                <span id="recInfo" class="crumbs"></span>
+              </div>
+              <details style="margin-top:12px"><summary class="crumbs" style="cursor:pointer">…o pega el texto de la reunión (sin audio)</summary>
+                <textarea class="in" id="actaTexto" placeholder="Pega aquí la transcripción o el dictado" style="margin-top:8px"></textarea>
+              </details>
+              <div style="display:flex;gap:10px;align-items:center;margin-top:16px">
+                <button class="btn mint" id="genBtn"><svg class="i" data-i="spark"></svg>Generar borrador</button>
+                <span id="genInfo" class="crumbs"></span>
+              </div>
+              <div id="genErr" class="alert err hidden"></div>
+            </div>
+          </div>
+
+          <div id="actaRev" class="hidden">
+            <div class="metrics" id="metrics"></div>
+            <div class="grid g-7-5">
+              <div class="card">
+                <div class="card-h"><div class="ico g"><svg class="i" data-i="check"></svg></div><div><h3>Borrador editable</h3><p>Corrige lo que haga falta. Las marcas se recalculan al publicar.</p></div></div>
+                <div class="card-b">
+                  <label class="f" for="revResumen">Resumen ejecutivo</label>
+                  <textarea class="in" id="revResumen" rows="4"></textarea>
+                  <label class="f" for="revTemas">Temas (separados por punto y coma)</label>
+                  <input class="in" id="revTemas">
+                  <label class="f">Acuerdos y tareas</label>
+                  <div id="acBody" class="acs"></div>
+                  <button class="btn sm" id="acAdd" style="margin-top:8px"><svg class="i" data-i="plus"></svg>Agregar acuerdo</button>
+                </div>
+              </div>
+              <div class="card">
+                <div class="card-h"><div class="ico b"><svg class="i" data-i="mic"></svg></div><div><h3>Transcripción (Whisper)</h3><p>Pulsa la hora para escuchar ese tramo</p></div></div>
+                <div class="card-b">
+                  <audio id="player" controls style="width:100%;margin-bottom:10px" class="hidden"></audio>
+                  <div class="trans" id="trans"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="card" style="margin-top:16px">
+              <div class="card-b">
+                <label class="confirm"><input type="checkbox" id="revOk"><span><b>Revisé el borrador contra el audio.</b> Nombres, fechas, responsables y acuerdos son correctos. Entiendo que el acta se publicará con mi nombre como revisor/a.</span></label>
+                <div style="display:flex;gap:10px;flex-wrap:wrap">
+                  <button class="btn mint" id="pubOk" disabled><svg class="i" data-i="check"></svg>Aprobar y publicar en Talk</button>
+                  <button class="btn" id="pubDraft"><svg class="i" data-i="alert"></svg>Enviar como borrador (pendiente de revisión)</button>
+                  <button class="btn" id="dlMd"><svg class="i" data-i="file"></svg>Descargar .md</button>
+                  <button class="btn danger" id="actaReset"><svg class="i" data-i="trash"></svg>Descartar</button>
+                </div>
+                <div id="pubMsg" class="alert hidden"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- OPERACION -->
+      <section data-page="operacion" class="hidden">
+        <h1 class="page">Operación y SLA</h1>
+        <p class="lead">Comprobaciones en vivo desde el portal y accesos al monitoreo del Acuerdo de Nivel de Servicio.</p>
+        <div class="grid g3">
+          <a class="card tool" data-link="grafana" target="_blank" rel="noopener"><div class="ico g"><svg class="i" data-i="chart"></svg></div><svg class="i chev" data-i="ext"></svg><h4>Tablero SLA (Grafana)</h4><p>MOS, jitter, pérdida y disponibilidad</p></a>
+          <a class="card tool" data-link="uptime" target="_blank" rel="noopener"><div class="ico b"><svg class="i" data-i="pulse"></svg></div><svg class="i chev" data-i="ext"></svg><h4>Uptime Kuma</h4><p>Disponibilidad histórica</p></a>
+          <a class="card tool" data-link="prometheus" target="_blank" rel="noopener"><div class="ico p"><svg class="i" data-i="grid"></svg></div><svg class="i chev" data-i="ext"></svg><h4>Prometheus</h4><p>Métricas y exportadores</p></a>
+        </div>
+        <div class="card" style="margin-top:16px">
+          <div class="card-h"><div class="ico g"><svg class="i" data-i="pulse"></svg></div><div><h3>Servicios</h3><p id="estadoHora">—</p></div><div class="sp"></div><button class="btn sm" data-refresh><svg class="i" data-i="refresh"></svg>Actualizar</button></div>
+          <div style="overflow-x:auto"><table class="t"><thead><tr><th>Servicio</th><th>Componente</th><th>Estado</th><th>Respuesta</th><th>Detalle</th></tr></thead><tbody id="estadoTabla"></tbody></table></div>
+        </div>
+        <h2 class="sec">Metas del SLA</h2>
+        <p class="sub">Indicadores comprometidos con el cliente (ver Informe Final).</p>
+        <div class="grid g4">
+          <div class="card card-b"><b>Jitter de voz</b><p class="sub">≤ 30 ms</p></div>
+          <div class="card card-b"><b>Pérdida de paquetes</b><p class="sub">≤ 1 %</p></div>
+          <div class="card card-b"><b>Entrega de chat</b><p class="sub">≤ 2 s</p></div>
+          <div class="card card-b"><b>Cambio de presencia</b><p class="sub">≤ 5 s</p></div>
+          <div class="card card-b"><b>Apertura de documentos</b><p class="sub">≤ 5 s en Collabora</p></div>
+          <div class="card card-b"><b>Llamadas dentro de SLA</b><p class="sub">≥ 95 %</p></div>
+          <div class="card card-b"><b>Restauración (RTO)</b><p class="sub">&lt; 1 min</p></div>
+          <div class="card card-b"><b>Marcado DSCP voz</b><p class="sub">EF (46)</p></div>
+        </div>
+      </section>
+    </main>
+
+    <div class="callbar hidden" id="callBar" role="dialog" aria-live="polite"></div>
+    <audio id="remoteAudio" autoplay></audio>
+    <footer class="foot"><b>OpenPulse AI</b><span>TEL139 · Ingeniería de Redes Unificadas · PUCP</span></footer>
+  </div>
+</div>
+<script src="/static/vendor/jssip-3.10.1.min.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

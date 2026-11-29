@@ -12,68 +12,43 @@ Uso en vivo frente a los Jefes de Practica:
        python .\scripts\3_ia_whisper_ollama_acta.py
 
 El script envia el audio a Whisper local (:9000), envia la transcripcion real a Ollama
-local (:11434, modelo qwen2.5:0.5b Apache-2.0), genera 'Acta_Reunion_Andes_IA.md' y la
-sube e indexa automaticamente dentro de Nextcloud Files para abrirla en Collabora.
+local (:11434, modelo qwen2.5:7b Apache-2.0), genera un BORRADOR 'Acta_Reunion_Andes_IA.md' y lo
+sube a Nextcloud Files para que una persona lo revise antes de publicarlo.
+
+Anti-alucinacion: el modelo responde en JSON estructurado, cada acuerdo trae la CITA textual
+de la transcripcion que lo respalda, y el script verifica que esa cita exista realmente en
+la transcripcion. Los acuerdos sin respaldo se marcan con [!] para el revisor humano.
 """
 import argparse
 import datetime
-import json
 import os
 import subprocess
+import sys
 import time
-import urllib.request
 
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_AUDIO = os.path.join(REPO_DIR, "scripts", "audio_prueba_reunion.wav")
 OUTPUT_ACTA = os.path.join(REPO_DIR, "Acta_Reunion_Andes_IA.md")
-WHISPER_URL = "http://127.0.0.1:9000/transcribe"
-OLLAMA_URL = "http://127.0.0.1:11434/api/generate"
-OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen2.5:0.5b")
+WHISPER_URL = "http://127.0.0.1:9000"
+OLLAMA_URL = "http://127.0.0.1:11434"
+OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen2.5:7b")
+
+# La logica de actas vive en portal/app/acta_core.py y la comparten este script y el portal web.
+sys.path.insert(0, os.path.join(REPO_DIR, "portal", "app"))
+from acta_core import acta_a_markdown, generar_acta, transcribir  # noqa: E402
+
 
 def transcribir_whisper_real(ruta_audio: str) -> dict:
     """Envia un archivo de audio real al contenedor local de Whisper (:9000)."""
     ext = os.path.splitext(ruta_audio)[1] or ".wav"
     with open(ruta_audio, "rb") as f:
-        audio_bytes = f.read()
-    req = urllib.request.Request(
-        WHISPER_URL,
-        data=audio_bytes,
-        headers={
-            "Content-Type": "application/octet-stream",
-            "X-File-Ext": ext
-        },
-        method="POST"
-    )
-    with urllib.request.urlopen(req, timeout=120) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+        return transcribir(f.read(), ext, WHISPER_URL)
 
-def resumir_ollama_real(transcripcion: str) -> tuple[str, float]:
-    """Envia la transcripcion real al modelo local Ollama (qwen2.5:0.5b - Apache-2.0)."""
-    prompt = (
-        "Eres el asistente de actas de una empresa contable llamada Estudio Contable Andes & Asociados. "
-        "A partir de la siguiente transcripcion de una reunion en espanol, redacta de forma clara y concisa:\n"
-        "1) Un 'Resumen Ejecutivo' en un solo parrafo.\n"
-        "2) Una lista de 'Acuerdos y Tareas' con viñetas indicando accion y responsable si se mencionan.\n"
-        "Responde unicamente en espanol y basandote estrictamente en lo que dice la transcripcion.\n\n"
-        f"TRANSCRIPCION:\n{transcripcion}\n"
-    )
-    payload = json.dumps({
-        "model": OLLAMA_MODEL,
-        "prompt": prompt,
-        "stream": False,
-        "options": {"temperature": 0.2, "num_predict": 320}
-    }).encode("utf-8")
-    t0 = time.perf_counter()
-    req = urllib.request.Request(
-        OLLAMA_URL,
-        data=payload,
-        headers={"Content-Type": "application/json"},
-        method="POST"
-    )
-    with urllib.request.urlopen(req, timeout=180) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-        elapsed = round(time.perf_counter() - t0, 2)
-        return data.get("response", "").strip(), elapsed
+
+def resumir_ollama_real(transcripcion: str) -> tuple[dict, float]:
+    """Genera el acta con Ollama local y verifica cada cita contra la transcripcion."""
+    return generar_acta(transcripcion, OLLAMA_URL, OLLAMA_MODEL)
+
 
 def publicar_acta_en_nextcloud(ruta_acta: str, nombre_archivo: str = "Acta_Reunion_Andes_IA.md"):
     """Copia el Acta generada directamente a las carpetas de Nextcloud de los usuarios."""
@@ -140,15 +115,25 @@ def main():
             print(f"  [{seg['start']} - {seg['end']}] {seg['text']}")
 
     print(f"\n[Paso 2/4] Generando Resumen Ejecutivo y Acuerdos con Ollama local (modelo '{OLLAMA_MODEL}', Apache-2.0)...")
-    resumen_ia, tiempo_ollama = resumir_ollama_real(texto_transcrito)
+    acta_json, tiempo_ollama = resumir_ollama_real(texto_transcrito)
+    resumen_ia = acta_a_markdown(acta_json)
+    acuerdos = acta_json.get("acuerdos", [])
+    sin_respaldo = [a for a in acuerdos if not a.get("verificado")]
     print(f"  -> [OK] Respuesta generada localmente en {tiempo_ollama} s")
-    print("\n--- Sintesis REAL generada por Ollama (Qwen2.5) ---")
+    print(f"  -> Verificacion de citas: {len(acuerdos) - len(sin_respaldo)}/{len(acuerdos)} acuerdos respaldados por la transcripcion")
+    if sin_respaldo:
+        print(f"  -> [!] {len(sin_respaldo)} acuerdo(s) sin respaldo literal: el revisor humano DEBE verificarlos.")
+    print("\n--- Borrador generado por Ollama (Qwen2.5) ---")
     print(resumen_ia)
 
     ahora = datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S")
     total_s = round(time.perf_counter() - t_inicio, 2)
 
-    acta_md = f"""# Acta Automática de Reunión — Estudio Contable Andes & Asociados S.A.C.
+    acta_md = f"""# BORRADOR — Acta de Reunión — Estudio Contable Andes & Asociados S.A.C.
+
+> **Estado: pendiente de revisión humana.** Generado por IA local. Antes de publicarlo, una persona
+> debe cotejar nombres, fechas y acuerdos con el audio. Los acuerdos marcados **[!] REVISAR** no
+> tienen una cita literal que los respalde en la transcripción.
 
 - **Plataforma:** OpenPulse AI (Nextcloud Hub + Edge AI Local)
 - **Fecha y hora de generación:** {ahora}

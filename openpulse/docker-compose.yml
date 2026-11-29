@@ -101,6 +101,7 @@ services:
       - "8443:8443"
       - "8444:8444"
       - "9443:9443"
+      - "8445:8445"   # Portal unificado OpenPulse en HTTPS (necesario para grabar con el microfono)
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
@@ -124,6 +125,10 @@ services:
       - ./asterisk/conf/extensions.conf:/etc/asterisk/extensions.conf
       - ./asterisk/conf/rtp.conf:/etc/asterisk/rtp.conf
       - ./asterisk/conf/http.conf:/etc/asterisk/http.conf
+      - ./asterisk/conf/modules.conf:/etc/asterisk/modules.conf   # desactiva chan_sip (obsoleto): todo usa chan_pjsip
+      - ./asterisk/conf/logger.conf:/etc/asterisk/logger.conf   # messages.log -> fail2ban, security.log -> auditoria
+      - ./asterisk/fail2ban:/opt/openpulse/fail2ban:ro
+      - ./asterisk/conf/generado:/etc/asterisk/openpulse   # pjsip_webrtc.conf generado por setup.ps1 (no se sube a Git)
       - ./asterisk/scripts:/opt/openpulse/scripts
     networks:
       - openpulse_net
@@ -141,6 +146,7 @@ services:
       - --fingerprint
       - --use-auth-secret
       - --static-auth-secret=${TURN_SECRET:-OpenPulseTurnSecret2026!}
+      - --allowed-peer-ip=172.16.0.0-172.31.255.255   # permite retransmitir audio WebRTC hacia Asterisk en la red Docker
       - --realm=openpulse.local
     networks:
       - openpulse_net
@@ -187,11 +193,40 @@ services:
     networks:
       - openpulse_net
 
+  # Portal unificado OpenPulse (FastAPI, MIT): voz, chat/video, nube, asistente IA y SLA en un solo lugar
+  portal:
+    build: ./portal
+    restart: unless-stopped
+    depends_on:
+      - nextcloud
+      - keycloak
+    ports:
+      - "8090:8000"
+    environment:
+      HOST_IP: ${HOST_IP}
+      KC_REALM_URL: http://${HOST_IP}:8081/realms/openpulse
+      KC_CLIENT_ID: portal
+      NC_INTERNAL_URL: http://nextcloud
+      NC_PUBLIC_URL: http://${HOST_IP}:8080
+      NC_BOT_USER: asistente
+      NC_BOT_PASSWORD: ${USERS_PASSWORD}
+      TALK_ROOM_NAME: Actas Andes
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}
+      WHISPER_URL: http://whisper:9000
+      PORTAL_REQUIRE_LOGIN: ${PORTAL_REQUIRE_LOGIN:-true}
+      TURN_SECRET: ${TURN_SECRET:-OpenPulseTurnSecret2026!}   # credenciales TURN temporales + claves SIP web derivadas
+    networks:
+      - openpulse_net
+
   # Motor de inferencia LLM local Ollama (MIT) - Modelo Qwen2.5 (Apache-2.0)
   ollama:
     image: ollama/ollama:0.5.7
     profiles: ["ia"]
     restart: unless-stopped
+    environment:
+      OLLAMA_KEEP_ALIVE: 30m      # mantiene el modelo en RAM entre actas (evita 20-30 s de recarga)
+      OLLAMA_NUM_PARALLEL: "1"    # una peticion a la vez: estable con 12 GB asignados a Docker
     ports:
       - "11434:11434"
     volumes:
@@ -205,7 +240,9 @@ services:
     profiles: ["ia"]
     restart: unless-stopped
     environment:
-      WHISPER_MODEL: tiny
+      WHISPER_MODEL: small        # antes "tiny": era la causa principal de transcripciones erroneas
+      WHISPER_BEAM_SIZE: "5"
+      WHISPER_THREADS: "8"
     ports:
       - "9000:9000"
     volumes:

@@ -40,26 +40,60 @@ def probe_tcp(host: str, port: int) -> tuple[int, float]:
         ms = round((time.perf_counter() - t0) * 1000.0, 2)
         return 0, ms
 
-def leer_voz_asterisk() -> tuple[float, float, float]:
-    """Lee Jitter/Loss si hay llamada activa en Asterisk; si no, usa ultima bateria SLA."""
-    jitter_ms = 4.6
-    mos_score = 4.39
-    sla_ratio = 100.0
+def _num(t: str) -> float:
+    """Convierte contadores de Asterisk (pueden venir como '12K')."""
+    mult = {"K": 1e3, "M": 1e6}.get(t[-1:], 1)
+    return float(t.rstrip("KM")) * mult
+
+
+def modelo_e(retardo_ms: float, perdida_pct: float) -> float:
+    """MOS segun ITU-T G.107 simplificado para G.711 con PLC (Ie=0, Bpl=25,1)."""
+    d = retardo_ms
+    id_ = 0.024 * d + (0.11 * (d - 177.3) if d > 177.3 else 0.0)
+    ie = 95.0 * perdida_pct / (perdida_pct + 25.1) if perdida_pct > 0 else 0.0
+    r = max(0.0, min(100.0, 93.2 - id_ - ie))
+    return round(1 + 0.035 * r + 7e-6 * r * (r - 60) * (100 - r), 2) if r > 0 else 1.0
+
+
+def leer_voz_asterisk():
+    """Mide la voz de las llamadas ACTIVAS con 'pjsip show channelstats'.
+
+    Devuelve None si no hay llamadas: en ese caso NO se publica un MOS (antes se publicaba un 4.39 fijo).
+    Columnas (desde el final): ... codec rxcount rxlost rxpct rxjitter txcount txlost txpct txjitter rtt
+    Jitter y RTT vienen en segundos.
+    """
     try:
-        out = subprocess.check_output(
-            ["asterisk", "-rx", "pjsip show channelstats"],
-            stderr=subprocess.DEVNULL, text=True, timeout=2
-        )
-        for line in out.splitlines():
-            if "ulaw" in line or "alaw" in line or "opus" in line:
-                parts = line.split()
-                if len(parts) >= 8:
-                    jit_sec = float(parts[6])
-                    jitter_ms = round(max(1.2, jit_sec * 1000.0), 2)
-                    break
+        out = subprocess.check_output(["asterisk", "-rx", "pjsip show channelstats"],
+                                      stderr=subprocess.DEVNULL, text=True, timeout=2)
     except Exception:
-        pass
-    return mos_score, jitter_ms, sla_ratio
+        return None
+    llamadas = []
+    for line in out.splitlines():
+        p = line.split()
+        if len(p) < 11 or p[-10] not in ("ulaw", "alaw", "opus", "g722", "gsm"):
+            continue
+        try:
+            rx, perdidos, jit_s, rtt_s = _num(p[-9]), _num(p[-8]), float(p[-6]), float(p[-1])
+        except ValueError:
+            continue
+        if rx + perdidos == 0:
+            continue
+        perdida = 100.0 * perdidos / (rx + perdidos)
+        jitter_ms = jit_s * 1000.0
+        # retardo boca-oido aproximado: medio RTT + 20 ms de paquetizacion + bufer de jitter (2 x J)
+        mos = modelo_e(rtt_s * 500.0 + 20 + 2 * jitter_ms, perdida)
+        llamadas.append({"perdida": perdida, "jitter": jitter_ms, "mos": mos})
+    if not llamadas:
+        return None
+    cumplen = [c for c in llamadas if c["perdida"] <= 1 and c["jitter"] <= 30 and c["mos"] >= 4.0]
+    return {
+        "activas": len(llamadas),
+        "mos": min(c["mos"] for c in llamadas),                       # peor llamada
+        "jitter": round(max(c["jitter"] for c in llamadas), 2),
+        "perdida": round(max(c["perdida"] for c in llamadas), 2),
+        "sla_pct": round(100.0 * len(cumplen) / len(llamadas), 1),
+    }
+
 
 class MetricsHandler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
@@ -77,7 +111,7 @@ class MetricsHandler(http.server.BaseHTTPRequestHandler):
             ("valkey",      *probe_tcp("valkey", 6379)),
         ]
 
-        mos, jitter, sla_pct = leer_voz_asterisk()
+        voz = leer_voz_asterisk()
         lat_nc = next((lat for name, _, lat in servicios if name == "nextcloud"), 45.0)
         lat_co = next((lat for name, _, lat in servicios if name == "collabora"), 25.0)
 
@@ -100,21 +134,30 @@ class MetricsHandler(http.server.BaseHTTPRequestHandler):
             lines.append(f'openpulse_service_latency_ms{{servicio="{name}"}} {lat}')
 
         lines += [
-            "# HELP openpulse_voice_mos_score Puntaje MOS estimado (Modelo E ITU-T G.107)",
-            "# TYPE openpulse_voice_mos_score gauge",
-            f"openpulse_voice_mos_score {mos}",
-            "# HELP openpulse_voice_jitter_ms Jitter RTCP medido en milisegundos con QoS EF 46",
-            "# TYPE openpulse_voice_jitter_ms gauge",
-            f'openpulse_voice_jitter_ms{{modo="QoS-EF46"}} {jitter}',
-            "# HELP openpulse_voice_sla_compliant_ratio Porcentaje de llamadas que cumplen umbrales del SLA",
-            "# TYPE openpulse_voice_sla_compliant_ratio gauge",
-            f"openpulse_voice_sla_compliant_ratio {sla_pct}",
-            "# HELP openpulse_collab_kpi_ms Latencia de KPIs de colaboracion en ms",
+            "# HELP openpulse_voice_calls_active Llamadas activas medidas en Asterisk",
+            "# TYPE openpulse_voice_calls_active gauge",
+            f"openpulse_voice_calls_active {voz['activas'] if voz else 0}",
+            "# HELP openpulse_collab_kpi_ms ESTIMACION de KPIs de colaboracion a partir de la latencia HTTP (no es medicion directa)",
             "# TYPE openpulse_collab_kpi_ms gauge",
             f'openpulse_collab_kpi_ms{{kpi="Chat (<=2s)"}} {chat_ms}',
             f'openpulse_collab_kpi_ms{{kpi="Presencia (<=5s)"}} {pres_ms}',
             f'openpulse_collab_kpi_ms{{kpi="Documentos Collabora (<=5s)"}} {docs_ms}',
         ]
+        if voz:  # solo hay metricas de voz cuando hay llamadas reales que medir
+            lines += [
+                "# HELP openpulse_voice_mos_score MOS de la peor llamada activa (Modelo E, ITU-T G.107)",
+                "# TYPE openpulse_voice_mos_score gauge",
+                f"openpulse_voice_mos_score {voz['mos']}",
+                "# HELP openpulse_voice_jitter_ms Jitter maximo medido por Asterisk en las llamadas activas (ms)",
+                "# TYPE openpulse_voice_jitter_ms gauge",
+                f'openpulse_voice_jitter_ms{{modo="QoS-EF46"}} {voz["jitter"]}',
+                "# HELP openpulse_voice_loss_pct Perdida maxima medida en las llamadas activas (%)",
+                "# TYPE openpulse_voice_loss_pct gauge",
+                f"openpulse_voice_loss_pct {voz['perdida']}",
+                "# HELP openpulse_voice_sla_compliant_ratio Porcentaje de llamadas activas que cumplen el SLA",
+                "# TYPE openpulse_voice_sla_compliant_ratio gauge",
+                f"openpulse_voice_sla_compliant_ratio {voz['sla_pct']}",
+            ]
 
         body = ("\n".join(lines) + "\n").encode("utf-8")
         self.send_response(200)
