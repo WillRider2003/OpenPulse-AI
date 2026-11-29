@@ -130,11 +130,17 @@
         <h1 class="page">Chat, video y presencia</h1>
         <p class="lead">Nextcloud Talk con tu misma cuenta: mensajería persistente, videollamadas WebRTC y estados de disponibilidad.</p>
         <div class="grid g3">
-          <a class="card tool" data-link="talk" target="_blank" rel="noopener"><div class="ico b"><svg class="i" data-i="msg"></svg></div><svg class="i chev" data-i="ext"></svg><h4>Abrir Talk</h4><p>Conversaciones del equipo y con clientes</p></a>
-          <a class="card tool" data-link="talk" target="_blank" rel="noopener"><div class="ico p"><svg class="i" data-i="video"></svg></div><svg class="i chev" data-i="ext"></svg><h4>Videollamada</h4><p>Crea una sala y comparte el enlace</p></a>
-          <a class="card tool" data-link="talk" target="_blank" rel="noopener"><div class="ico o"><svg class="i" data-i="file"></svg></div><svg class="i chev" data-i="ext"></svg><h4>Sala «<span data-sala></span>»</h4><p>Donde se publican las actas aprobadas</p></a>
+          <a class="card tool" data-link="talk" target="_blank" rel="noopener"><div class="ico b"><svg class="i" data-i="msg"></svg></div><svg class="i chev" data-i="ext"></svg><h4>Abrir Talk</h4><p>Todas tus conversaciones del equipo y con clientes</p></a>
+          <button class="card tool" id="btnReunion" type="button"><div class="ico p"><svg class="i" data-i="video"></svg></div><svg class="i chev" data-i="plus"></svg><h4>Nueva videollamada</h4><p>Crea una sala ahora y comparte el enlace con un cliente</p></button>
+          <button class="card tool" id="btnSalaActas" type="button"><div class="ico o"><svg class="i" data-i="file"></svg></div><svg class="i chev" data-i="ext"></svg><h4>Sala «<span data-sala></span>»</h4><p>Entra directo a las actas aprobadas</p></button>
         </div>
-        <p class="note" style="margin-top:16px">La presencia es automática: al entrar a una llamada tu estado cambia a <b>En una llamada</b>. También puedes fijar <b>No molestar</b> desde tu avatar en Nextcloud. El video atraviesa NAT gracias a <b>coturn</b> (TURN/STUN :3478).</p>
+        <div id="reunionInfo" class="alert hidden"></div>
+
+        <div class="card" style="margin-top:16px">
+          <div class="card-h"><div class="ico g"><svg class="i" data-i="users"></svg></div><div><h3>Equipo · presencia en vivo</h3><p id="presHora">Estados de Nextcloud</p></div><div class="sp"></div><button class="btn sm" id="presRefrescar" title="Actualizar"><svg class="i" data-i="refresh"></svg></button></div>
+          <div id="presencia"><div class="row crumbs">Cargando…</div></div>
+        </div>
+        <p class="note" style="margin-top:16px">La presencia es automática: al entrar a una llamada de Talk tu estado pasa a <b>En una llamada</b>. Puedes fijar <b>No molestar</b> o un mensaje desde tu avatar en Nextcloud. Las videollamadas se abren por <b>HTTPS</b> (el navegador solo permite la cámara en conexiones seguras) y atraviesan NAT gracias a <b>coturn</b> (TURN/STUN :3478).</p>
       </section>
 
       <!-- NUBE -->

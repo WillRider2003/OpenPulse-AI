@@ -64,6 +64,7 @@ function ir() {
   $("#crumb").textContent = PAGINAS[pagina];
   $("#side").classList.remove("open");
   if (pagina === "operacion" || pagina === "resumen") cargarEstado();
+  if (pagina === "chat-video") cargarPresencia();
   window.scrollTo(0, 0);
 }
 
@@ -107,6 +108,7 @@ async function iniciar() {
   });
   $("#telForm").onsubmit = (e) => { e.preventDefault(); const n = $("#telNum").value.trim(); if (/^\d{3,4}$/.test(n)) marcar(n); };
   iniciarTelefono();
+  iniciarTalk();
   $$("[data-refresh]").forEach((b) => { b.onclick = cargarEstado; });
   iniciarChat();
   iniciarActas();
@@ -441,6 +443,70 @@ function reiniciarActa() {
   $("#dropName").textContent = ""; $("#actaTexto").value = ""; $("#fileIn").value = "";
   $("#actaRev").classList.add("hidden"); $("#actaIn").classList.remove("hidden");
   pasos(1);
+}
+
+/* ------------------------------------------------------------------ Talk: salas y presencia */
+const ESTADOS = {
+  online: ["En línea", "#16a34a"], away: ["Ausente", "#d97706"], dnd: ["No molestar", "#dc2626"],
+  busy: ["Ocupado", "#7c3aed"], offline: ["Desconectado", "#9ca3af"], invisible: ["Desconectado", "#9ca3af"], llamada: ["En una llamada", "#7c3aed"],
+};
+
+function iniciarTalk() {
+  // La ventana se abre en el clic (si no, el navegador la bloquea) y se le asigna la URL al recibirla
+  const abrirCon = async (boton, pedir) => {
+    const ventana = window.open("about:blank", "_blank");
+    boton.disabled = true;
+    try {
+      const r = await pedir();
+      if (ventana) ventana.location.href = r.url; else location.href = r.url;
+      return r;
+    } catch (e) {
+      if (ventana) ventana.close();
+      mostrarError("#reunionInfo", e.message);
+      $("#reunionInfo").className = "alert err";
+    } finally {
+      boton.disabled = false;
+    }
+  };
+  $("#btnSalaActas").onclick = () => abrirCon($("#btnSalaActas"), () => api("/api/talk/sala-actas"));
+  $("#btnReunion").onclick = async () => {
+    const r = await abrirCon($("#btnReunion"), () => api("/api/talk/reunion", { method: "POST" }));
+    if (!r) return;
+    const info = $("#reunionInfo");
+    info.className = "alert ok";
+    info.innerHTML = `Sala creada: <b>${esc(r.nombre)}</b>. Pulsa <b>Iniciar llamada</b> en Talk. Enlace para invitar a un cliente (no necesita cuenta):
+      <div class="dial" style="margin-top:8px"><input class="in" id="reunionUrl" readonly value="${esc(r.url)}"><button class="btn sm" id="reunionCopiar">Copiar</button></div>`;
+    $("#reunionCopiar").onclick = async () => {
+      const inp = $("#reunionUrl");
+      try { await navigator.clipboard.writeText(inp.value); } catch (_) { inp.select(); document.execCommand("copy"); }
+      $("#reunionCopiar").textContent = "Copiado";
+    };
+  };
+  $("#presRefrescar").onclick = cargarPresencia;
+  setInterval(() => { if (!document.hidden && location.hash === "#chat-video") cargarPresencia(); }, 30000);
+}
+
+async function cargarPresencia() {
+  let d;
+  try { d = await api("/api/presencia"); } catch (e) {
+    $("#presencia").innerHTML = `<div class="row crumbs">No se pudo leer la presencia: ${esc(e.message)}</div>`;
+    return;
+  }
+  const mia = miExtension();
+  $("#presencia").innerHTML = S.cfg.equipo.map((p, i) => {
+    const e = d.presencia[p.nc] || { estado: "offline" };
+    const [txt, color] = ESTADOS[e.en_llamada ? "llamada" : e.estado] || ESTADOS.offline;
+    const [bg, fg] = PALETA[i % PALETA.length];
+    const msg = [e.icono, e.mensaje].filter(Boolean).join(" ");
+    const yo = p.ext === mia;
+    return `<div class="row">
+      <div class="av" style="background:${bg};color:${fg};position:relative">${esc(iniciales(p.nombre))}<span class="pres-dot" style="background:${color}"></span></div>
+      <div class="who"><b>${esc(p.nombre)}${yo ? '<span class="me">TÚ</span>' : ""}</b><span style="color:${color};font-weight:600">${esc(txt)}</span>${msg ? `<span> · ${esc(msg)}</span>` : ""}</div>
+      ${yo ? "" : `<a class="btn sm" href="${esc(S.cfg.enlaces.nextcloud_https)}/apps/spreed/?callUser=${encodeURIComponent(p.nc)}" target="_blank" rel="noopener">${icon("msg")}Chat</a>
+      <button class="btn sm" data-llamar="${esc(p.ext)}">${icon("phone")}Llamar</button>`}
+    </div>`;
+  }).join("");
+  $("#presHora").textContent = `Estados de Nextcloud · actualizado ${d.hora}`;
 }
 
 /* ------------------------------------------------------------------ telefono del portal (WebRTC + JsSIP) */

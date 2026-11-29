@@ -35,6 +35,8 @@ KC_REALM_URL = os.environ.get("KC_REALM_URL", f"http://{HOST_IP}:8081/realms/ope
 KC_CLIENT_ID = os.environ.get("KC_CLIENT_ID", "portal")
 NC_INTERNAL = os.environ.get("NC_INTERNAL_URL", "http://nextcloud")
 NC_PUBLIC = os.environ.get("NC_PUBLIC_URL", f"http://{HOST_IP}:8080")
+# Talk por HTTPS: el navegador solo permite camara y microfono en conexiones seguras
+NC_HTTPS = os.environ.get("NC_HTTPS_URL", f"https://{HOST_IP}:8443")
 NC_BOT_USER = os.environ.get("NC_BOT_USER", "asistente")
 NC_BOT_PASSWORD = os.environ.get("NC_BOT_PASSWORD", "")
 TALK_ROOM_NAME = os.environ.get("TALK_ROOM_NAME", "Actas Andes")
@@ -56,7 +58,7 @@ EQUIPO = [
 
 ENLACES = {
     "nextcloud": NC_PUBLIC,
-    "talk": f"{NC_PUBLIC}/apps/spreed",
+    "talk": f"{NC_HTTPS}/apps/spreed",
     "archivos": f"{NC_PUBLIC}/apps/files",
     "nextcloud_https": f"https://{HOST_IP}:8443",
     "grafana": f"http://{HOST_IP}:3000",
@@ -415,7 +417,71 @@ async def publicar_acta(request: Request, usuario: dict = Depends(usuario_actual
         raise HTTPException(502, f"Nextcloud rechazo la publicacion (HTTP {e.code}). Revisa la cuenta '{NC_BOT_USER}'.")
     except (urllib.error.URLError, OSError, KeyError) as e:
         raise HTTPException(502, f"No se pudo publicar en Talk: {e}")
-    return {"ok": True, "sala": TALK_ROOM_NAME, "url": f"{NC_PUBLIC}/call/{token}"}
+    return {"ok": True, "sala": TALK_ROOM_NAME, "url": f"{NC_HTTPS}/call/{token}"}
+
+
+# ------------------------------------------------------------------ Talk: salas y presencia
+def _exigir_bot():
+    if not NC_BOT_PASSWORD:
+        raise HTTPException(500, "Falta NC_BOT_PASSWORD en el contenedor del portal")
+
+
+@app.get("/api/talk/sala-actas")
+async def ir_sala_actas(_: dict = Depends(usuario_actual)):
+    _exigir_bot()
+    try:
+        token = await asyncio.to_thread(_sala_actas)
+    except (urllib.error.URLError, OSError, KeyError) as e:
+        raise HTTPException(502, f"No se pudo abrir la sala de actas: {e}")
+    return {"url": f"{NC_HTTPS}/call/{token}"}
+
+
+@app.post("/api/talk/reunion")
+async def nueva_reunion(usuario: dict = Depends(usuario_actual)):
+    """Crea al momento una sala publica de videollamada (el equipo es miembro; los clientes entran con el enlace)."""
+    _exigir_bot()
+    nombre = f"Reunión de {usuario.get('nombre')} · {datetime.datetime.now():%d/%m %H:%M}"
+
+    def crear() -> str:
+        nueva = _ocs("POST", "/ocs/v2.php/apps/spreed/api/v4/room", {"roomType": 3, "roomName": nombre})
+        token = nueva["ocs"]["data"]["token"]
+        _ocs("POST", f"/ocs/v2.php/apps/spreed/api/v4/room/{token}/participants",
+             {"newParticipant": TALK_GROUP, "source": "groups"})
+        return token
+
+    try:
+        token = await asyncio.to_thread(crear)
+    except (urllib.error.URLError, OSError, KeyError) as e:
+        raise HTTPException(502, f"No se pudo crear la sala: {e}")
+    return {"nombre": nombre, "url": f"{NC_HTTPS}/call/{token}"}
+
+
+MENSAJES_ESTADO = {
+    "call": "En una llamada", "meeting": "En una reunión", "commuting": "En camino",
+    "remote-work": "Trabajando en remoto", "sick-leave": "De baja por enfermedad",
+    "vacationing": "De vacaciones", "out-of-office": "Fuera de la oficina",
+}
+
+
+@app.get("/api/presencia")
+async def presencia(_: dict = Depends(usuario_actual)):
+    """Estados de presencia de Nextcloud (user_status) de las personas del directorio."""
+    _exigir_bot()
+    try:
+        datos = await asyncio.to_thread(_ocs, "GET", "/ocs/v2.php/apps/user_status/api/v1/statuses?limit=100")
+    except (urllib.error.URLError, OSError) as e:
+        raise HTTPException(502, f"No se pudo leer la presencia: {e}")
+    mapa = {}
+    for d in datos.get("ocs", {}).get("data", []) or []:
+        mapa[d.get("userId")] = {
+            "estado": d.get("status") or "offline",
+            "icono": d.get("icon") or "",
+            "mensaje": d.get("message") or MENSAJES_ESTADO.get(d.get("messageId") or "", ""),
+            "en_llamada": d.get("messageId") == "call",
+        }
+    vacio = {"estado": "offline", "icono": "", "mensaje": "", "en_llamada": False}
+    return {"presencia": {p["nc"]: mapa.get(p["nc"], vacio) for p in EQUIPO},
+            "hora": datetime.datetime.now().strftime("%H:%M:%S")}
 
 
 @app.exception_handler(HTTPException)

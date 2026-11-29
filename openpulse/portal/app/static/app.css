@@ -250,3 +250,8 @@ textarea.in { resize: vertical; min-height: 70px; }
 .cb-acts .btn { flex: 1; justify-content: center; }
 .callbar .btn.danger { background: #dc2626; border-color: #dc2626; color: #fff; }
 @media (max-width: 560px) { .callbar { left: 12px; right: 12px; width: auto; bottom: 12px; } .dial { flex-direction: column; } }
+
+/* Talk y presencia */
+button.tool { text-align: left; width: 100%; cursor: pointer; font: inherit; color: inherit; }
+button.tool:disabled { opacity: .6; cursor: progress; }
+.pres-dot { position: absolute; right: -1px; bottom: -1px; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--card); }
