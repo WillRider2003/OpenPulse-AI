@@ -13,7 +13,6 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[1]
 CLIENTE = "portal-gestion"
-MARCA = {"openpulsePortalAdmin": ["true"]}
 
 
 def provisionar(proyecto, entrada):
@@ -46,7 +45,11 @@ def provisionar(proyecto, entrada):
         usuarios = [item for item in candidatos if item["username"] == "admin"]
         if usuarios:
             usuario = json.loads(kc("get", f"users/{usuarios[0]['id']}"))
-            if usuario.get("attributes", {}).get("openpulsePortalAdmin") != ["true"] or not usuario.get("enabled"):
+            archivo = RAIZ / ".env.admin"
+            vinculado = archivo.exists() and f"OPENPULSE_ADMIN_SUB={usuario['id']}" in archivo.read_text().splitlines()
+            pendiente = (usuario.get("firstName") == "Administración" and usuario.get("lastName") == "OpenPulse"
+                         and {"UPDATE_PASSWORD", "CONFIGURE_TOTP"} <= set(usuario.get("requiredActions", [])))
+            if not usuario.get("enabled") or not (vinculado or pendiente):
                 raise RuntimeError("Ya existe otra cuenta admin en el realm openpulse.")
         else:
             clave = sys.stdin.readline().rstrip("\r\n") if entrada else getpass.getpass("Contraseña inicial del administrador: ")
@@ -54,7 +57,7 @@ def provisionar(proyecto, entrada):
                 raise ValueError("La contraseña inicial debe tener al menos 12 caracteres.")
             kc("create", "users", datos={
                 "username": "admin", "enabled": True, "firstName": "Administración", "lastName": "OpenPulse",
-                "attributes": MARCA, "requiredActions": ["UPDATE_PASSWORD", "CONFIGURE_TOTP"],
+                "requiredActions": ["UPDATE_PASSWORD", "CONFIGURE_TOTP"],
                 "credentials": [{"type": "password", "value": clave, "temporary": True}],
             })
             usuario = next(item for item in buscar("users", "username=admin") if item["username"] == "admin")
@@ -71,8 +74,9 @@ def provisionar(proyecto, entrada):
         cliente = clientes[0]
         if not cliente["serviceAccountsEnabled"] or cliente["standardFlowEnabled"] or cliente["publicClient"]:
             raise RuntimeError("El cliente administrativo tiene una configuración inesperada.")
-        kc("add-roles", "--uusername", f"service-account-{CLIENTE}", "--cclientid", "realm-management",
-           "--rolename", "view-users", "--rolename", "manage-users", "--rolename", "view-events")
+        ejecutar(["/opt/keycloak/bin/kcadm.sh", "add-roles", "-r", "openpulse", "--config", config,
+                  "--uusername", f"service-account-{CLIENTE}", "--cclientid", "realm-management",
+                  "--rolename", "view-users", "--rolename", "manage-users", "--rolename", "view-events"])
         realm = json.loads(kc("get", "realms/openpulse", realm=False))
         tipos = realm.get("enabledEventTypes") or []
         ajustes = {"eventsEnabled": True, "eventsExpiration": 30 * 86400, "bruteForceProtected": True,

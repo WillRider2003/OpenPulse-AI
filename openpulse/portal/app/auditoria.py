@@ -23,10 +23,10 @@ def _instante(fecha):
     return int(dt.datetime.combine(fecha, dt.time.min, dt.UTC).timestamp())
 
 
-def _db():
+def _db(*, mismo_hilo=True):
     ARCHIVO.parent.mkdir(parents=True, exist_ok=True)
     os.close(os.open(ARCHIVO, os.O_CREAT | os.O_WRONLY, 0o600))
-    db = sqlite3.connect(ARCHIVO, timeout=8)
+    db = sqlite3.connect(ARCHIVO, timeout=8, check_same_thread=mismo_hilo)
     db.row_factory = sqlite3.Row
     db.execute("""CREATE TABLE IF NOT EXISTS eventos (
         id INTEGER PRIMARY KEY, instante INTEGER NOT NULL, categoria TEXT NOT NULL,
@@ -89,7 +89,8 @@ def exportar(desde, hasta, categoria, buscar):
     salida = csv.writer(buffer)
     salida.writerow(campos)
     yield "\ufeff" + buffer.getvalue()
-    with closing(_db()) as db:
+    # StreamingResponse may continue this sequential iterator on a different worker thread.
+    with closing(_db(mismo_hilo=False)) as db:
         cursor = db.execute(sql + " ORDER BY instante DESC, id DESC", params)
         for fila in cursor:
             buffer.seek(0)

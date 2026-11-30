@@ -1,7 +1,7 @@
 "use strict";
 
 const adminEstado = {tab:"resumen", usuarios:1, registros:1, limites:null};
-const adminFecha = new Intl.DateTimeFormat("es-PE", {dateStyle:"short", timeStyle:"medium", timeZone:"America/Lima"});
+const adminFecha = new Intl.DateTimeFormat("es-PE", {dateStyle:"short", timeStyle:"medium", timeZone:"UTC"});
 
 function avisoAdmin(texto, error = false) {
   const aviso = $("#adminStatus");
@@ -97,9 +97,9 @@ async function cargarUsuariosAdmin(pagina) {
   $("#adminUserPrev").disabled = pagina <= 1;
   $("#adminUserNext").disabled = !datos.siguiente;
   $("#adminUsers").innerHTML = datos.usuarios.map((u) => `<tr>
-    <td><b>${esc(u.usuario)}</b></td><td>${esc(u.nombre) || "—"}</td>
-    <td><span class="pill ${u.habilitada ? "ok" : "caido"}">${u.habilitada ? "Activa" : "Suspendida"}</span></td>
-    <td>${u.protegida ? '<span class="sub">Administradora</span>' :
+    <td data-label="Usuario"><b>${esc(u.usuario)}</b></td><td data-label="Nombre">${esc(u.nombre) || "—"}</td>
+    <td data-label="Estado"><span class="pill ${u.habilitada ? "ok" : "caido"}">${u.habilitada ? "Activa" : "Suspendida"}</span></td>
+    <td data-label="Acción">${u.protegida ? '<span class="sub">Administradora</span>' :
       `<button type="button" class="btn sm ${u.habilitada ? "danger" : ""}" data-admin-cuenta="${esc(u.id)}"
           data-usuario="${esc(u.usuario)}" data-habilitar="${!u.habilitada}">${u.habilitada ? "Suspender" : "Reactivar"}</button>`}</td></tr>`
   ).join("") || '<tr><td colspan="4">No hay cuentas para este filtro.</td></tr>';
@@ -154,12 +154,12 @@ async function cargarLogsAdmin(pagina) {
   parametros.set("pagina", String(pagina));
   const datos = await api("/api/admin/logs?" + parametros);
   adminEstado.registros = pagina;
-  $("#adminLogPage").textContent = `${datos.total} eventos · página ${pagina}`;
+  $("#adminLogPage").textContent = `${datos.total} ${datos.total === 1 ? "evento" : "eventos"} · página ${pagina}`;
   $("#adminLogPrev").disabled = pagina <= 1;
   $("#adminLogNext").disabled = pagina * 30 >= datos.total;
   $("#adminLogs").innerHTML = datos.filas.map((fila) => `<tr>
-    <td><time datetime="${esc(fila.fecha)}">${esc(adminFecha.format(new Date(fila.fecha)))}</time></td><td>${esc(fila.categoria)}</td>
-    <td><b>${esc(fila.evento)}</b></td><td>${esc(fila.actor) || "—"}</td><td>${esc(fila.resultado)}</td><td>${esc(fila.detalle) || "—"}</td></tr>`
+    <td data-label="Fecha UTC"><time datetime="${esc(fila.fecha)}">${esc(adminFecha.format(new Date(fila.fecha)))}</time></td><td data-label="Categoría">${esc(fila.categoria)}</td>
+    <td data-label="Evento"><b>${esc(fila.evento)}</b></td><td data-label="Actor">${esc(fila.actor) || "—"}</td><td data-label="Resultado">${esc(fila.resultado)}</td><td data-label="Detalle">${esc(fila.detalle) || "—"}</td></tr>`
   ).join("") || '<tr><td colspan="6">No hay eventos para este intervalo.</td></tr>';
 }
 

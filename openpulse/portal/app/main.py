@@ -162,6 +162,8 @@ async def registrar_peticion(request, estado_http):
     ruta = getattr(request.scope.get("route"), "path", "")
     if not ruta.startswith(("/api/", "/auth/")):
         return
+    if ruta == "/api/presencia/latido" and estado_http < 400:
+        return
     if request.method == "GET" and not ruta.startswith("/auth/") and estado_http not in (403, 429) and estado_http < 500:
         return
     categoria = "Acceso" if ruta.startswith("/auth/") else "Portal"
@@ -582,7 +584,7 @@ def procesar_acta(audio: UploadFile | None = File(None), texto: str = Form(""),
     }
 
 
-def _ocs(metodo: str, ruta: str, datos: dict | None = None) -> dict:
+def _ocs(metodo: str, ruta: str, datos: dict | None = None, *, timeout=20) -> dict:
     """Llamada a la API OCS de Nextcloud como la cuenta de servicio del asistente."""
     cuerpo = urllib.parse.urlencode(datos).encode() if datos else None
     cred = base64.b64encode(f"{NC_BOT_USER}:{NC_BOT_PASSWORD}".encode()).decode()
@@ -592,7 +594,7 @@ def _ocs(metodo: str, ruta: str, datos: dict | None = None) -> dict:
         "Authorization": f"Basic {cred}",
         "Content-Type": "application/x-www-form-urlencoded",
     })
-    with urllib.request.urlopen(req, timeout=20) as r:
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode() or "{}")
 
 
@@ -751,24 +753,72 @@ MENSAJES_ESTADO = {
 }
 
 
+class Latido(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    llamada: bool = Field(default=False, strict=True)
+
+
+@app.post("/api/presencia/latido", status_code=204)
+def registrar_latido(request: Request, datos: Latido):
+    sesion = sesion_actual(request)
+    if not sesion:
+        raise HTTPException(401, "Inicia sesión con Keycloak.")
+    token = request.headers.get("X-CSRF-Token", "")
+    if not hmac.compare_digest(token.encode(), sesion["csrf"].encode()):
+        raise HTTPException(403, "Verificación de seguridad inválida.")
+    sesiones.latido(request.session.get("sid"), datos.llamada)
+    return Response(status_code=204)
+
+
+_cache_presencia = (0.0, None)
+_consulta_presencia = asyncio.Lock()
+
+
+async def estados_nextcloud():
+    global _cache_presencia
+    async with _consulta_presencia:
+        if time.monotonic() < _cache_presencia[0]:
+            return _cache_presencia[1]
+        mapa = None
+        if NC_BOT_PASSWORD:
+            try:
+                datos = await asyncio.to_thread(_ocs, "GET", "/ocs/v2.php/apps/user_status/api/v1/statuses?limit=100", timeout=3)
+                lista = datos["ocs"]["data"]
+                if isinstance(lista, list):
+                    mapa = {item["userId"]: item for item in lista}
+            except (urllib.error.URLError, OSError, TypeError, KeyError, ValueError):
+                pass
+        _cache_presencia = (time.monotonic() + 8, mapa)
+        return mapa
+
+
 @app.get("/api/presencia")
 async def presencia(_: dict = Depends(usuario_actual)):
-    """Estados de presencia de Nextcloud (user_status) de las personas del directorio."""
-    _exigir_bot()
-    try:
-        datos = await asyncio.to_thread(_ocs, "GET", "/ocs/v2.php/apps/user_status/api/v1/statuses?limit=100")
-    except (urllib.error.URLError, OSError) as e:
-        raise HTTPException(502, f"No se pudo leer la presencia: {e}")
-    mapa = {}
-    for d in datos.get("ocs", {}).get("data", []) or []:
-        mapa[d.get("userId")] = {
-            "estado": d.get("status") or "offline",
-            "icono": d.get("icon") or "",
-            "mensaje": d.get("message") or MENSAJES_ESTADO.get(d.get("messageId") or "", ""),
-            "en_llamada": d.get("messageId") == "call",
+    ubicaciones = await estados_nextcloud()
+    portal = await asyncio.to_thread(sesiones.presencia)
+    miembros = {}
+    for persona in EQUIPO:
+        nc = persona["nc"]
+        actividad = next((portal[alias] for alias in (persona["kc"], nc) if alias in portal), None)
+        informado = (ubicaciones or {}).get(nc, {})
+        estado_nc = informado.get("status") or "offline"
+        visible = estado_nc != "invisible"
+        if not visible:
+            estado = "offline"
+        elif estado_nc in {"away", "dnd", "busy"}:
+            estado = estado_nc
+        elif actividad is not None or estado_nc == "online":
+            estado = "online"
+        else:
+            estado = "desconocido" if ubicaciones is None else "offline"
+        miembros[nc] = {
+            "estado": estado, "portal": visible and actividad is not None,
+            "nextcloud": visible and estado_nc in {"online", "away", "dnd", "busy"},
+            "icono": informado.get("icon") if visible else "",
+            "mensaje": (informado.get("message") or MENSAJES_ESTADO.get(informado.get("messageId") or "", "")) if visible else "",
+            "en_llamada": visible and (bool(actividad) or informado.get("messageId") == "call"),
         }
-    vacio = {"estado": "offline", "icono": "", "mensaje": "", "en_llamada": False}
-    return {"presencia": {p["nc"]: mapa.get(p["nc"], vacio) for p in EQUIPO},
+    return {"presencia": miembros, "nextcloud_disponible": ubicaciones is not None,
             "hora": datetime.datetime.now().strftime("%H:%M:%S")}
 
 

@@ -165,7 +165,7 @@ function ir() {
   if (pagina === "operacion") cargarMonitoreo();
   if (pagina === "admin") seleccionarAdmin("resumen");
   if (pagina === "telefonia") { cargarLlamadas(); cargarGrabaciones(); }
-  if (pagina === "resumen" || pagina === "telefonia" || pagina === "chat-video") cargarPresencia();
+  if (pagina === "resumen" || pagina === "telefonia" || pagina === "chat-video") sincronizarPresencia();
   if (pagina === "chat-video") { cargarReunionesHoy(); cargarSalas(); }
   if (pagina === "nube" && !$("#nubeFrame").getAttribute("src")) $("#nubeFrame").src = S.cfg.enlaces.archivos;
   window.scrollTo(0, 0);
@@ -287,7 +287,7 @@ async function iniciar() {
   $("#exportServices").onclick = exportarServicios;
   iniciarChat();
   iniciarActas();
-  $$(".tabs button").forEach((b) => { b.onclick = () => { location.hash = b.dataset.tab === "actas" ? "#actas" : "#asistente"; }; });
+  $$(".tabs button[data-tab]").forEach((b) => { b.onclick = () => { location.hash = b.dataset.tab === "actas" ? "#actas" : "#asistente"; }; });
   window.addEventListener("hashchange", ir);
   ir();
   setInterval(() => {
@@ -347,10 +347,8 @@ function pintarDirectorio() {
   const mia = miExtension();
   const filas = S.cfg.equipo.map((p, i) => {
     const [bg, fg] = PALETA[i % PALETA.length];
-    const e = S.presencia[p.nc];
-    const [txt, color] = e ? (ESTADOS[e.en_llamada ? "llamada" : e.estado] || ESTADOS.offline) : ["", "#9ca3af"];
-    return `<div class="row"><div class="av" style="background:${bg};color:${fg};position:relative">${esc(iniciales(p.nombre))}<span class="pres-dot" data-pres-dot="${esc(p.nc)}" style="background:${color}" title="${esc(txt || "Sin datos")}"></span></div>
-      <div class="who"><b>${esc(p.nombre)}${p.ext === mia ? '<span class="me">TÚ</span>' : ""}</b><span>${esc(p.rol)}${txt ? ` · <span class="pres-inline" data-pres-txt="${esc(p.nc)}" style="color:${color}">${esc(txt)}</span>` : `<span class="pres-inline" data-pres-txt="${esc(p.nc)}"></span>`}</span></div>
+    return `<div class="row"><div class="av" style="background:${bg};color:${fg};position:relative">${esc(iniciales(p.nombre))}<span class="pres-dot" data-pres-dot="${esc(p.nc)}" style="background:var(--muted)" aria-hidden="true"></span></div>
+      <div class="who"><b>${esc(p.nombre)}${p.ext === mia ? '<span class="me">TÚ</span>' : ""}</b><span>${esc(p.rol)} · <span class="pres-inline" data-pres-txt="${esc(p.nc)}">Consultando…</span></span></div>
       <span class="ext">${esc(p.ext)}</span>
       <button class="btn sm" data-llamar="${esc(p.ext)}" ${p.ext === mia ? 'style="visibility:hidden"' : ""}>${icon("phone")}Llamar</button></div>`;
   }).join("");
@@ -359,7 +357,7 @@ function pintarDirectorio() {
 }
 
 function tab(nombre) {
-  $$(".tabs button").forEach((b) => {
+  $$(".tabs button[data-tab]").forEach((b) => {
     b.classList.toggle("on", b.dataset.tab === nombre);
     b.setAttribute("aria-pressed", String(b.dataset.tab === nombre));
   });
@@ -1012,9 +1010,30 @@ function reiniciarActa() {
 
 /* ------------------------------------------------------------------ Talk: salas y presencia */
 const ESTADOS = {
-  online: ["En línea", "#16a34a"], away: ["Ausente", "#d97706"], dnd: ["No molestar", "#dc2626"],
-  busy: ["Ocupado", "#7c3aed"], offline: ["Desconectado", "#9ca3af"], invisible: ["Desconectado", "#9ca3af"], llamada: ["En una llamada", "#7c3aed"],
+  online: ["En línea", "var(--ok)"], away: ["Ausente", "var(--warn)"], dnd: ["No molestar", "var(--bad)"],
+  busy: ["Ocupado", "var(--accent)"], offline: ["Desconectado", "var(--muted)"], llamada: ["En una llamada", "var(--accent)"],
+  desconocido: ["Sin datos de presencia", "var(--muted)"],
 };
+
+function estadoPresencia(persona) {
+  const estado = S.presencia[persona];
+  const [etiqueta, color] = ESTADOS[estado?.en_llamada ? "llamada" : estado?.estado] || ESTADOS.desconocido;
+  if (estado?.portal && estado.nextcloud) return [etiqueta, color, "Portal y Nextcloud"];
+  if (estado?.portal) return [etiqueta, color, "Portal"];
+  return [etiqueta, color, estado?.nextcloud ? "Nextcloud" : ""];
+}
+
+function actualizarDirectorio() {
+  $$('[data-pres-txt]').forEach((elemento) => {
+    const [etiqueta, color, origen] = estadoPresencia(elemento.dataset.presTxt);
+    elemento.textContent = etiqueta;
+    elemento.style.color = color;
+    elemento.title = origen || etiqueta;
+  });
+  $$('[data-pres-dot]').forEach((elemento) => {
+    elemento.style.background = estadoPresencia(elemento.dataset.presDot)[1];
+  });
+}
 
 function invitacionTexto(nombre, url) {
   return `Hola, te invito a la videollamada «${nombre}» de OpenPulse AI (Estudio Contable Andes).\nIngresa desde tu navegador sin necesidad de cuenta:\n${url}`;
@@ -1106,10 +1125,11 @@ function iniciarTalk() {
     cargarReunionesHoy();
   };
   $("#reunionesRefrescar").onclick = cargarReunionesHoy;
-  $("#presRefrescar").onclick = cargarPresencia;
-  setInterval(() => {
-    if (!document.hidden && ["", "#resumen", "#telefonia", "#chat-video"].includes(location.hash)) cargarPresencia();
-  }, 30000);
+  $("#presRefrescar").onclick = sincronizarPresencia;
+  $("#refreshTeamPresence").onclick = sincronizarPresencia;
+  setInterval(sincronizarPresencia, 15000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) sincronizarPresencia(); });
+  anunciarPresencia();
 }
 
 async function cargarReunionesHoy() {
@@ -1136,29 +1156,53 @@ async function cargarReunionesHoy() {
     </div>`).join("");
 }
 
+function anunciarPresencia() {
+  if (!S.yo?.csrf || document.hidden) return Promise.resolve();
+  return api("/api/presencia/latido", {
+    method:"POST", headers:{"Content-Type":"application/json", "X-CSRF-Token":S.yo.csrf},
+    body: JSON.stringify({llamada: Boolean(T.t0)}),
+  }).catch(() => {});
+}
+
+let presenciaEnCurso = false;
+async function sincronizarPresencia() {
+  if (document.hidden || presenciaEnCurso) return;
+  presenciaEnCurso = true;
+  try {
+    await anunciarPresencia();
+    if (["", "#resumen", "#telefonia", "#chat-video"].includes(location.hash)) await cargarPresencia();
+  } finally { presenciaEnCurso = false; }
+}
+
 async function cargarPresencia() {
   let d;
   try { d = await api("/api/presencia"); } catch (e) {
+    S.presencia = {};
+    actualizarDirectorio();
+    $("#teamPresenceStamp").textContent = "Presencia no disponible";
+    $("#presHora").textContent = "Presencia no disponible";
     $("#presencia").innerHTML = `<div class="row crumbs">No se pudo leer la presencia: ${esc(e.message)}</div>`;
     return;
   }
   S.presencia = d.presencia || {};
-  pintarDirectorio();
+  actualizarDirectorio();
   const mia = miExtension();
   $("#presencia").innerHTML = S.cfg.equipo.map((p, i) => {
-    const e = S.presencia[p.nc] || { estado: "offline" };
-    const [txt, color] = ESTADOS[e.en_llamada ? "llamada" : e.estado] || ESTADOS.offline;
+    const e = S.presencia[p.nc] || {};
+    const [txt, color, origen] = estadoPresencia(p.nc);
     const [bg, fg] = PALETA[i % PALETA.length];
     const msg = [e.icono, e.mensaje].filter(Boolean).join(" ");
     const yo = p.ext === mia;
     return `<div class="row">
       <div class="av" style="background:${bg};color:${fg};position:relative">${esc(iniciales(p.nombre))}<span class="pres-dot" style="background:${color}"></span></div>
-      <div class="who"><b>${esc(p.nombre)}${yo ? '<span class="me">TÚ</span>' : ""}</b><span style="color:${color};font-weight:600">${esc(txt)}</span>${msg ? `<span> · ${esc(msg)}</span>` : ""}</div>
+      <div class="who"><b>${esc(p.nombre)}${yo ? '<span class="me">TÚ</span>' : ""}</b><span style="color:${color};font-weight:600">${esc(txt)}</span>${origen ? `<span> · ${esc(origen)}</span>` : ""}${msg ? `<span> · ${esc(msg)}</span>` : ""}</div>
       ${yo ? "" : `<button class="btn sm" type="button" data-chat-con="${esc(p.nc)}">${icon("msg")}Chat</button>
       <button class="btn sm" data-llamar="${esc(p.ext)}">${icon("phone")}Llamar</button>`}
     </div>`;
   }).join("");
-  $("#presHora").textContent = `Estados de Nextcloud · actualizado ${d.hora}`;
+  const activos = Object.values(S.presencia).filter(persona => persona.portal || persona.nextcloud).length;
+  $("#teamPresenceStamp").textContent = `${activos} con actividad · actualizado ${d.hora}`;
+  $("#presHora").textContent = `${d.nextcloud_disponible ? "Portal y Nextcloud" : "Portal · Nextcloud sin respuesta"} · actualizado ${d.hora}`;
 }
 
 /* ------------------------------------------------------------------ telefono del portal (WebRTC + JsSIP) */
@@ -1259,7 +1303,7 @@ function nuevaSesion(s) {
   if (s.connection) conectarAudio(s.connection);
   s.on("peerconnection", (e) => conectarAudio(e.peerconnection));
   s.on("progress", () => { if (!entrante) barra("timbrando"); });
-  s.on("accepted", () => { if (T.sesion === s) { tono(false); T.t0 = Date.now(); barra("en_llamada"); } });
+  s.on("accepted", () => { if (T.sesion === s) { tono(false); T.t0 = Date.now(); barra("en_llamada"); anunciarPresencia(); } });
   s.on("ended", () => fin("Llamada finalizada"));
   s.on("failed", (e) => {
     const motivo = { Busy: "Ocupado", Rejected: "Rechazada", Canceled: "Cancelada", "Unavailable": "No disponible", "Not Found": "Extensión no encontrada", "User Denied Media Access": "Permiso de micrófono denegado" }[e.cause] || e.cause;
@@ -1275,6 +1319,7 @@ function fin(msg) {
   const inicio = T.t0;
   T.llamada = null;
   T.t0 = 0;
+  anunciarPresencia();
   T.sesion = null;
   clearInterval(T.timer);
   if (llamada && S.yo?.usuario?.sub) {
@@ -1481,9 +1526,8 @@ function pintarCabecera() {
   const s = CH.salas.find((x) => x.token === CH.activa);
   if (!s) return;
   const p = s.tipo === 1 ? personaDe(s.contraparte) : null;
-  const e = p ? S.presencia[p.nc] : null;
-  const [txt, color] = e ? (ESTADOS[e.en_llamada ? "llamada" : e.estado] || ESTADOS.offline) : ["", ""];
-  const sub = p ? `<span style="color:${color}">${esc(txt || p.rol)}</span>` : `<span>${s.tipo === 3 ? "Sala pública" : "Grupo"}</span>`;
+  const [txt, color] = estadoPresencia(p?.nc);
+  const sub = p ? `<span data-pres-txt="${esc(p.nc)}" style="color:${color}">${esc(txt)}</span>` : `<span>${s.tipo === 3 ? "Sala pública" : "Grupo"}</span>`;
   $("#chatCab").innerHTML = `<div class="who"><b>${esc(s.nombre)}</b>${sub}</div><div class="sp"></div>
     ${p ? `<button class="btn sm" type="button" data-llamar="${esc(p.ext)}">${icon("phone")}Llamar</button>` : ""}
     <button class="btn sm" type="button" data-resumir-sala="${esc(s.token)}" title="La IA local redacta un resumen con acuerdos a partir del chat">${icon("spark")}Resumir con IA</button>

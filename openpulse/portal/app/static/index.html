@@ -6,7 +6,7 @@
   <title>OpenPulse AI · Portal</title>
   <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
   <script src="/static/theme.js"></script>
-  <link rel="stylesheet" href="/static/app.css?v=20261130-admin">
+  <link rel="stylesheet" href="/static/app.css?v=20261130-presencia">
 </head>
 <body>
 <a class="skip-link" href="#workspace">Saltar al contenido</a>
@@ -112,7 +112,7 @@
         </div>
         <div class="grid g-7-5" style="margin-top:16px">
           <div class="card">
-            <div class="card-h"><div class="ico g"><svg class="i" data-i="users"></svg></div><div><h3>Equipo OpenPulse AI</h3><p>Directorio de extensiones</p></div><div class="sp"></div><a class="link" href="#telefonia">Ver directorio</a></div>
+            <div class="card-h team-head"><div class="ico g"><svg class="i" data-i="users"></svg></div><div><h3>Equipo OpenPulse AI</h3><p id="teamPresenceStamp">Consultando presencia…</p></div><div class="sp"></div><a class="link" href="#telefonia">Ver directorio</a><button class="btn sm" id="refreshTeamPresence" type="button" aria-label="Actualizar presencia" title="Actualizar presencia"><svg class="i" data-i="refresh"></svg></button></div>
             <div id="dirResumen"></div>
           </div>
           <div class="card">
@@ -231,7 +231,7 @@
         </div>
 
         <div class="card" style="margin-top:16px">
-          <div class="card-h"><div class="ico g"><svg class="i" data-i="users"></svg></div><div><h3>Equipo · presencia en vivo</h3><p id="presHora">Estados de Nextcloud</p></div><div class="sp"></div><button class="btn sm" id="presRefrescar" title="Actualizar"><svg class="i" data-i="refresh"></svg></button></div>
+          <div class="card-h"><div class="ico g"><svg class="i" data-i="users"></svg></div><div><h3>Equipo · presencia en vivo</h3><p id="presHora">Portal y Nextcloud</p></div><div class="sp"></div><button class="btn sm" id="presRefrescar" title="Actualizar"><svg class="i" data-i="refresh"></svg></button></div>
           <div id="presencia"><div class="row crumbs">Cargando…</div></div>
         </div>
         <p class="note" style="margin-top:16px">La presencia es automática: al entrar a una llamada de Talk tu estado pasa a <b>En una llamada</b>. Puedes fijar <b>No molestar</b> o un mensaje desde tu avatar en Nextcloud. Las videollamadas se abren por <b>HTTPS</b> (el navegador solo permite la cámara en conexiones seguras) y atraviesan NAT gracias a <b>coturn</b> (TURN/STUN :3478).</p>
@@ -478,7 +478,7 @@
             <button class="btn" id="adminExport" type="button"><svg class="i" data-i="down"></svg>Descargar CSV</button>
           </form>
           <div class="admin-table" role="region" tabindex="0" aria-label="Auditoría de OpenPulse">
-            <table class="t"><thead><tr><th>Fecha</th><th>Categoría</th><th>Evento</th><th>Actor</th><th>Resultado</th><th>Detalle</th></tr></thead><tbody id="adminLogs"></tbody></table>
+            <table class="t"><thead><tr><th>Fecha UTC</th><th>Categoría</th><th>Evento</th><th>Actor</th><th>Resultado</th><th>Detalle</th></tr></thead><tbody id="adminLogs"></tbody></table>
           </div>
           <div class="admin-pages"><button class="btn sm" id="adminLogPrev" type="button">Anterior</button><span id="adminLogPage"></span><button class="btn sm" id="adminLogNext" type="button">Siguiente</button></div>
         </article>
@@ -512,7 +512,7 @@
   </div>
 </div>
 <script src="/static/vendor/jssip-3.10.1.min.js"></script>
-<script src="/static/admin.js?v=20261130-admin"></script>
-<script src="/static/app.js?v=20261130-admin"></script>
+<script src="/static/admin.js?v=20261130-presencia"></script>
+<script src="/static/app.js?v=20261130-presencia"></script>
 </body>
 </html>

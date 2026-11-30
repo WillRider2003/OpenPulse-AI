@@ -10,6 +10,7 @@ from contextlib import closing
 from pathlib import Path
 
 DURACION = 8 * 3600
+VENTANA_PRESENCIA = 60
 ARCHIVO = Path(os.environ.get("PORTAL_DATA_DIR", "/var/lib/openpulse")) / "sesiones.sqlite3"
 _esquemas = set()
 _candado = threading.Lock()
@@ -41,6 +42,10 @@ def _db():
                     db.execute("UPDATE sesiones SET inicio = vence - ?", (DURACION,))
                 if "navegador" not in columnas:
                     db.execute("ALTER TABLE sesiones ADD COLUMN navegador TEXT")
+                if "visto" not in columnas:
+                    db.execute("ALTER TABLE sesiones ADD COLUMN visto INTEGER NOT NULL DEFAULT 0")
+                if "llamada" not in columnas:
+                    db.execute("ALTER TABLE sesiones ADD COLUMN llamada INTEGER NOT NULL DEFAULT 0")
                 db.execute("CREATE UNIQUE INDEX IF NOT EXISTS sesiones_navegador ON sesiones(navegador)")
                 db.execute("CREATE TABLE IF NOT EXISTS suspendidos (sub TEXT PRIMARY KEY)")
                 db.execute("""CREATE TABLE IF NOT EXISTS politica (
@@ -99,14 +104,30 @@ def crear(usuario, id_token, anterior=None, tokens=None, navegador=None):
         if db.execute("SELECT 1 FROM sesiones WHERE id = ? OR navegador = ?", (anterior, navegador)).fetchone():
             raise SesionOcupada
         minutos = db.execute("SELECT minutos FROM politica WHERE id = 1").fetchone()[0]
-        db.execute("INSERT INTO sesiones (id, vence, datos, inicio, navegador) VALUES (?, ?, ?, ?, ?)",
-                   (identificador, ahora + minutos * 60, datos, ahora, navegador))
+        db.execute("INSERT INTO sesiones (id, vence, datos, inicio, navegador, visto) VALUES (?, ?, ?, ?, ?, ?)",
+                   (identificador, ahora + minutos * 60, datos, ahora, navegador, ahora))
     return identificador
 
 
 def activas():
     with closing(_db()) as db:
         return db.execute("SELECT COUNT(*) FROM sesiones WHERE vence > ?", (int(time.time()),)).fetchone()[0]
+
+
+def latido(identificador, llamada):
+    ahora = int(time.time())
+    with closing(_db()) as db, db:
+        db.execute("UPDATE sesiones SET visto = ?, llamada = ? WHERE id = ? AND vence > ?",
+                   (ahora, llamada, identificador, ahora))
+
+
+def presencia():
+    ahora = int(time.time())
+    with closing(_db()) as db:
+        return {usuario: bool(llamada) for usuario, llamada in db.execute("""SELECT
+            json_extract(datos, '$.usuario.usuario'), MAX(llamada) FROM sesiones
+            WHERE vence > ? AND visto > ? GROUP BY json_extract(datos, '$.usuario.usuario')
+        """, (ahora, ahora - VENTANA_PRESENCIA)) if usuario}
 
 
 def leer(identificador):
