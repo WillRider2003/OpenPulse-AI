@@ -402,12 +402,15 @@ function exportarServicios() {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+// [cumple la meta, unidad, cerca del limite]: entre la meta y el limite de aviso el estado es "degradado"
 const METAS_PROMETHEUS = {
-  jitter: [value => value <= 30, " ms"], perdida: [value => value <= 1, " %"],
-  mos: [value => value >= 4, ""], llamadas: [value => value >= 95, " %"],
+  disponibilidad: [value => value >= 99.5, " %", value => value >= 99.0],
+  latencia: [value => value <= 1000, " ms", value => value <= 1500],
+  jitter: [value => value <= 30, " ms", value => value <= 40], perdida: [value => value <= 1, " %", value => value <= 2],
+  mos: [value => value >= 4, "", value => value >= 3.6], llamadas: [value => value >= 95, " %", value => value >= 90],
   marcado: [value => value === 46, ""],
 };
-const decimalEs = new Intl.NumberFormat("es-PE", { maximumFractionDigits: 2 });
+const decimalEs = new Intl.NumberFormat("es", { maximumFractionDigits: 2 });
 
 function pintarSerie(contenedor, puntos, unidad, techo) {
   if (!puntos?.length) {
@@ -434,17 +437,15 @@ async function cargarMonitoreo() {
       const medida = tarjeta.dataset.metrica;
       const valor = datos.medidas[medida];
       const estado = $(".pill", tarjeta);
-      const [cumple, unidad] = METAS_PROMETHEUS[medida];
-      const clasificacion = !Number.isFinite(valor) ? "wait" : cumple(valor) ? "ok" : "caido";
+      const [cumple, unidad, aviso] = METAS_PROMETHEUS[medida];
+      const clasificacion = !Number.isFinite(valor) ? "wait" : cumple(valor) ? "ok" : aviso?.(valor) ? "degradado" : "caido";
       estado.className = `pill ${clasificacion}`;
       estado.textContent = clasificacion === "wait" ? "Sin medición" : medida === "marcado"
-        ? `${decimalEs.format(valor)} · Configurado`
-        : `${decimalEs.format(valor)}${unidad} · ${clasificacion === "ok" ? "Cumple" : "Fuera de meta"}`;
+        ? `${decimalEs.format(valor)} · ${clasificacion === "ok" ? "Configurado" : "Distinto de EF"}`
+        : `${decimalEs.format(valor)}${unidad} · ${{ ok: "Cumple", degradado: "Cerca del límite", caido: "Fuera de meta" }[clasificacion]}`;
     }
-    for (const [id, medida] of [["#securityBanned", "bloqueos"], ["#securityDropped", "descartes"]]) {
-      const valor = datos.medidas[medida];
-      $(id).textContent = Number.isFinite(valor) ? decimalEs.format(valor) : "Sin medición";
-    }
+    pintarDetalleServicios(datos);
+    pintarSeguridad(datos.seguridad, datos.medidas);
   } catch (error) {
     $("#monitorStatus").textContent = error.message;
   }
@@ -1284,3 +1285,58 @@ function tono(activar) {
 }
 
 iniciar();
+
+/* ---------- detalle por servicio y seguridad (Operacion y SLA) ---------- */
+const hhmm = (t) => new Date(t * 1000).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" });
+
+function pintarDetalleServicios(datos) {
+  // Disponibilidad: puntos sobre una escala 95-100 % con la meta (99,5 %) marcada. No son barras,
+  // asi que la escala recortada no exagera longitudes.
+  const MIN = 95;
+  const pos = (p) => Math.max(0, Math.min(100, (p - MIN) / (100 - MIN) * 100));
+  const disp = Object.entries(datos.servicios?.disponibilidad || {}).sort(([a], [b]) => a.localeCompare(b));
+  $("#slaVentana").textContent = `Ventana medida: ${decimalEs.format(datos.ventana_horas ?? 0)} h (máx. 24 h) · meta ≥ 99,5 %`;
+  $("#slaDisp").innerHTML = disp.length ? `
+    <div class="dot-axis"><span></span><span class="axis-scale"><i style="left:0">95 %</i><i style="left:${pos(99.5)}%">meta 99,5 % ┆</i></span><span></span></div>
+    ${disp.map(([nombre, pct]) => `
+    <div class="dot-row" title="${esc(nombre)}: ${decimalEs.format(pct)} % disponible">
+      <span class="dot-lbl">${esc(nombre)}</span>
+      <span class="dot-track"><i class="dot-meta" style="left:${pos(99.5)}%"></i><i class="dot" style="left:${pos(pct)}%"></i></span>
+      <span class="dot-val">${decimalEs.format(pct)} %</span>
+    </div>`).join("")}` : `<p class="sub">Sin datos de disponibilidad en Prometheus.</p>`;
+
+  // Latencia: un minigrafico por servicio, todos del mismo color (el nombre identifica la serie)
+  const series = Object.entries(datos.servicios?.latencia || {}).sort(([a], [b]) => a.localeCompare(b));
+  $("#slaLat").innerHTML = series.length ? series.map(([nombre, pts]) => {
+    if (!pts.length) return "";
+    const W = 300, H = 44, P = 3;
+    const t0 = pts[0][0], t1 = pts.at(-1)[0];
+    const vmax = Math.max(...pts.map((p) => p[1]), 1) * 1.15;
+    const x = (t) => P + (t - t0) / Math.max(1, t1 - t0) * (W - 2 * P);
+    const y = (v) => H - P - v / vmax * (H - 2 * P);
+    const meta = vmax > 1000 ? `<line class="spark-meta" x1="${P}" x2="${W - P}" y1="${y(1000)}" y2="${y(1000)}"/>` : "";
+    const paso = (W - 2 * P) / pts.length;
+    const zonas = pts.map((p) => `<rect x="${(x(p[0]) - paso / 2).toFixed(1)}" y="0" width="${paso.toFixed(1)}" height="${H}"><title>${esc(nombre)} · ${hhmm(p[0])} · ${decimalEs.format(p[1])} ms</title></rect>`).join("");
+    const ult = pts.at(-1)[1], mx = Math.max(...pts.map((p) => p[1]));
+    return `<div class="spark-row">
+      <span class="dot-lbl">${esc(nombre)}</span>
+      <svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Latencia de ${esc(nombre)}: actual ${decimalEs.format(ult)} ms, máxima ${decimalEs.format(mx)} ms">${meta}<polyline points="${pts.map((p) => `${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join(" ")}"/><g class="spark-hit">${zonas}</g></svg>
+      <span class="dot-val">${decimalEs.format(ult)} ms<small>máx. ${decimalEs.format(mx)}</small></span>
+    </div>`;
+  }).join("") : `<p class="sub">Sin datos de latencia en Prometheus.</p>`;
+}
+
+function pintarSeguridad(seg = {}, medidas = {}) {
+  const f = seg.fail2ban || {}, d = seg.descartes || {};
+  const n = (v) => Number.isFinite(v) ? decimalEs.format(v) : "—";
+  const total = Object.values(d).reduce((a, b) => a + b, 0);
+  const tarjeta = (titulo, valor, detalle) => `<article class="card card-b"><h3>${titulo}</h3><strong>${valor}</strong><p class="sub">${detalle}</p></article>`;
+  const hay = Object.keys(f).length || Object.keys(d).length || Number.isFinite(medidas.bloqueos);
+  $("#slaSeg").innerHTML = hay ? [
+    tarjeta("IPs bloqueadas ahora", n(f.bloqueadas_ahora ?? medidas.bloqueos), "fail2ban: bloqueo de 1 h tras 3 fallos"),
+    tarjeta("Bloqueos en total", n(f.bloqueos_totales), "desde que arrancó fail2ban"),
+    tarjeta("Intentos fallidos", n(f.fallos_totales), "autenticación SIP rechazada"),
+    tarjeta("Paquetes descartados", n(Object.keys(d).length ? total : medidas.descartes),
+      `lista negra ${n(d.lista_negra ?? 0)} · límite UDP ${n(d.limite_sip_udp ?? 0)} · límite TLS ${n(d.limite_sip_tls ?? 0)}`),
+  ].join("") : `<p class="sub">Sin medición: fail2ban o nftables no responden en la central.</p>`;
+}

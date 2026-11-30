@@ -654,3 +654,27 @@ input::placeholder,textarea::placeholder { color:var(--muted);opacity:1; }
 }
 .reunion-row { flex-wrap:wrap; }
 @media(max-width:640px) { .reunion-row .share-acts { width:100%;justify-content:flex-start; } }
+
+/* ---------- detalle por servicio (Operacion y SLA) ---------- */
+:root { --serie: var(--chart-ok, #178664); }
+.detalle-servicios { margin-top: 14px; }
+.dot-axis, .dot-row, .spark-row { display: grid; grid-template-columns: 96px 1fr 92px; align-items: center; gap: 10px; }
+.dot-axis { font-size: 11px; color: var(--muted); margin-bottom: 2px; }
+.axis-scale { position: relative; height: 16px; }
+.axis-scale i { position: absolute; top: 0; font-style: normal; white-space: nowrap; transform: translateX(-50%); }
+.axis-scale i:first-child { transform: none; }
+.axis-scale i:last-child { transform: translateX(-100%); }
+.dot-row, .spark-row { min-height: 34px; }
+.dot-lbl { font-size: 12.5px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dot-val { font-size: 12.5px; font-family: var(--mono); color: var(--ink); text-align: right; }
+.dot-val small { display: block; color: var(--muted); font-size: 11px; }
+.dot-track { position: relative; height: 18px; border-bottom: 1px solid var(--line); }
+.dot-track .dot { position: absolute; top: 4px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--serie); box-shadow: 0 0 0 2px var(--card); }
+.dot-track .dot-meta { position: absolute; top: 0; bottom: -1px; width: 0; border-left: 1px dashed var(--muted); }
+svg.spark { width: 100%; height: 44px; display: block; }
+svg.spark polyline { fill: none; stroke: var(--serie); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
+svg.spark .spark-meta { stroke: var(--muted); stroke-dasharray: 3 3; stroke-width: 1; vector-effect: non-scaling-stroke; }
+svg.spark .spark-hit rect { fill: transparent; }
+svg.spark .spark-hit rect:hover { fill: var(--line); opacity: .5; }
+.security-overview h3 { margin: 0; font-size: .9rem; color: var(--muted); font-weight: 600; }
+.security-overview .sub { margin: 4px 0 0; }

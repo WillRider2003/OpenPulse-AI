@@ -49,6 +49,38 @@ def leer_seguridad():
         valores["openpulse_voice_dscp_configured"] = ("gauge", int(tos.group(1)) >> 2)
     return valores
 
+
+def leer_seguridad_detalle():
+    """Detalle de fail2ban (jail 'asterisk') y descartes de nftables por regla.
+
+    Complementa a leer_seguridad(): publica fallos y bloqueos acumulados, y los descartes de la lista
+    negra ademas de los limites de tasa. Si una herramienta no responde, esa parte no se publica.
+    """
+    lineas = []
+    salida = comando("fail2ban-client", "status", "asterisk")
+    campos = {"Currently failed": "fallos_actuales", "Total failed": "fallos_totales",
+              "Currently banned": "bloqueadas_ahora", "Total banned": "bloqueos_totales"}
+    datos = [(nombre, int(m.group(1))) for clave, nombre in campos.items()
+             if (m := re.search(rf"{clave}:\s*(\d+)", salida))]
+    if datos:
+        lineas += ["# HELP openpulse_security_fail2ban Estado real del jail 'asterisk' de fail2ban",
+                   "# TYPE openpulse_security_fail2ban gauge"]
+        lineas += [f'openpulse_security_fail2ban{{dato="{n}"}} {v}' for n, v in datos]
+    salida = comando("nft", "list", "table", "inet", "openpulse_security")
+    reglas = {"IP bloqueada por fail2ban": "lista_negra", "Anti-Flood SIP UDP": "limite_sip_udp",
+              "Anti-Flood SIP-TLS": "limite_sip_tls"}
+    descartes = {}
+    for m in re.finditer(r'counter packets (\d+) bytes \d+ drop comment "([^"]+)"', salida):
+        for prefijo, nombre in reglas.items():
+            if m.group(2).startswith(prefijo):
+                descartes[nombre] = int(m.group(1))
+    if descartes:
+        lineas += ["# HELP openpulse_security_nft_dropped_packets Paquetes descartados por regla de nftables",
+                   "# TYPE openpulse_security_nft_dropped_packets counter"]
+        lineas += [f'openpulse_security_nft_dropped_packets{{regla="{n}"}} {v}' for n, v in descartes.items()]
+    return lineas
+
+
 def probe_http(url: str) -> tuple[int, float]:
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
@@ -131,6 +163,7 @@ class MetricsHandler(http.server.BaseHTTPRequestHandler):
         ]
         for metric, (tipo, valor) in leer_seguridad().items():
             lines.extend((f"# TYPE {metric} {tipo}", f"{metric} {valor}"))
+        lines += leer_seguridad_detalle()
         if voz:  # solo hay metricas de voz cuando hay llamadas reales que medir
             lines += [
                 "# HELP openpulse_voice_mos_score MOS estimado del peor canal válido (Modelo E, ITU-T G.107)",

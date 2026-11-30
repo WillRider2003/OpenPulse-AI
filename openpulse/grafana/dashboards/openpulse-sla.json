@@ -151,8 +151,12 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "red",
+                "color": "#808080",
                 "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
               },
               {
                 "color": "yellow",
@@ -163,7 +167,8 @@
                 "value": 4.0
               }
             ]
-          }
+          },
+          "noValue": "Sin llamadas activas"
         },
         "overrides": []
       },
@@ -215,19 +220,24 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "#808080",
                 "value": null
               },
               {
+                "color": "green",
+                "value": 0
+              },
+              {
                 "color": "yellow",
-                "value": 25
+                "value": 30
               },
               {
                 "color": "red",
-                "value": 30
+                "value": 40
               }
             ]
-          }
+          },
+          "noValue": "Sin llamadas activas"
         },
         "overrides": []
       },
@@ -281,15 +291,24 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "red",
+                "color": "#808080",
                 "value": null
+              },
+              {
+                "color": "red",
+                "value": 0
+              },
+              {
+                "color": "yellow",
+                "value": 90
               },
               {
                 "color": "green",
                 "value": 95
               }
             ]
-          }
+          },
+          "noValue": "Sin llamadas activas"
         },
         "overrides": []
       },

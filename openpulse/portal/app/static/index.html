@@ -358,6 +358,8 @@
         <h2 class="sec">Metas del SLA</h2>
         <p class="sub">El estado compara muestras disponibles con sus metas. Los indicadores pendientes aparecen como «Sin medición».</p>
         <div class="grid g4 sla-goals">
+          <article class="card card-b" data-sla="servicio" data-metrica="disponibilidad"><b>Disponibilidad (peor servicio)</b><strong>≥ 99,5 % <small>mensual</small></strong><span class="pill wait">Sin medición</span></article>
+          <article class="card card-b" data-sla="servicio" data-metrica="latencia"><b>Tiempo de respuesta (peor servicio)</b><strong>≤ 1000 ms</strong><span class="pill wait">Sin medición</span></article>
           <article class="card card-b" data-sla="voz" data-metrica="jitter"><b>Jitter de voz</b><strong>≤ 30 ms</strong><span class="pill wait">Sin medición</span></article>
           <article class="card card-b" data-sla="voz" data-metrica="perdida"><b>Pérdida de paquetes</b><strong>≤ 1 %</strong><span class="pill wait">Sin medición</span></article>
           <article class="card card-b" data-sla="voz" data-metrica="mos"><b>MOS estimado</b><strong>≥ 4,0</strong><span class="pill wait">Sin medición</span></article>
@@ -374,10 +376,11 @@
           <article class="card analytics-card"><header><h3>Servicios disponibles</h3><p>Porcentaje de sondas disponibles en cada muestra</p></header><div id="promDisponibilidad"></div></article>
           <article class="card analytics-card"><header><h3>Latencia promedio</h3><p>Solo sondas exitosas · milisegundos</p></header><div id="promLatencia"></div></article>
         </div>
-        <div class="grid g-7-5 security-overview">
-          <article class="card card-b"><h3>IPs bloqueadas por fail2ban</h3><strong id="securityBanned">—</strong><p class="sub">Bloqueos activos de la central</p></article>
-          <article class="card card-b"><h3>Paquetes SIP descartados</h3><strong id="securityDropped">—</strong><p class="sub">Contador acumulado de las reglas activas</p></article>
+        <div class="grid g2 detalle-servicios">
+          <article class="card analytics-card"><header><h3>Disponibilidad por servicio</h3><p id="slaVentana">—</p></header><div id="slaDisp"></div></article>
+          <article class="card analytics-card"><header><h3>Latencia por servicio</h3><p>Últimos 30 minutos · meta ≤ 1000 ms</p></header><div id="slaLat"></div></article>
         </div>
+        <div class="grid g4 security-overview" id="slaSeg" aria-live="polite"></div>
       </section>
     </main>
 
