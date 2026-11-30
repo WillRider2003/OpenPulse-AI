@@ -314,6 +314,135 @@ async def estado(_: dict = Depends(usuario_actual)):
     return {"servicios": res, "hora": datetime.datetime.now().strftime("%H:%M:%S")}
 
 
+# ------------------------------------------------------------------ cumplimiento del SLA (Prometheus)
+PROMETHEUS_URL = os.environ.get("PROMETHEUS_URL", "http://prometheus:9090")
+SCRAPE_EXPORTADOR_S = 10  # intervalo de Prometheus para openpulse-sla-exporter (prometheus.yml)
+
+# (id, nombre, consulta, unidad, sentido, meta, limite_aviso, texto_meta, nota)
+# sentido "max": cumple si valor <= meta; "min": cumple si valor >= meta.
+# Entre la meta y el limite de aviso el estado es "degradado"; mas alla, "caido" (no cumple).
+SLA_INDICADORES = [
+    ("disponibilidad", "Disponibilidad (peor servicio)", "min(avg_over_time(openpulse_service_up[24h])) * 100",
+     "%", "min", 99.5, 99.0, "≥ 99,5 % mensual", "promedio de la ventana medida"),
+    ("latencia", "Tiempo de respuesta (peor servicio)", "max(openpulse_service_latency_ms)",
+     "ms", "max", 1000, 1500, "≤ 1000 ms", "medición actual"),
+    ("mos", "Calidad de voz (MOS)", "min(openpulse_voice_mos_score)",
+     "", "min", 4.0, 3.6, "≥ 4,0", "peor llamada activa"),
+    ("jitter", "Jitter de voz", "max(openpulse_voice_jitter_ms)",
+     "ms", "max", 30, 40, "≤ 30 ms", "peor llamada activa"),
+    ("perdida", "Pérdida de paquetes de voz", "max(openpulse_voice_loss_pct)",
+     "%", "max", 1, 2, "≤ 1 %", "peor llamada activa"),
+    ("llamadas", "Llamadas dentro de SLA", "min(openpulse_voice_sla_compliant_ratio)",
+     "%", "min", 95, 90, "≥ 95 %", "llamadas activas"),
+    ("chat", "Entrega de chat", 'openpulse_collab_kpi_ms{kpi="Chat (<=2s)"}',
+     "ms", "max", 2000, 2500, "≤ 2 s (p95)", "estimación a partir de la latencia HTTP"),
+    ("presencia", "Cambio de presencia", 'openpulse_collab_kpi_ms{kpi="Presencia (<=5s)"}',
+     "ms", "max", 5000, 6000, "≤ 5 s", "estimación a partir de la latencia HTTP"),
+    ("documentos", "Apertura de documentos", 'openpulse_collab_kpi_ms{kpi="Documentos Collabora (<=5s)"}',
+     "ms", "max", 5000, 6000, "≤ 5 s", "estimación a partir de la latencia HTTP"),
+]
+INDICADORES_VOZ = {"mos", "jitter", "perdida", "llamadas"}
+
+
+def _evaluar(valor, sentido, meta, aviso) -> str:
+    if valor is None:
+        return "wait"
+    if sentido == "max":
+        return "ok" if valor <= meta else ("degradado" if valor <= aviso else "caido")
+    return "ok" if valor >= meta else ("degradado" if valor >= aviso else "caido")
+
+
+async def _prom(cli: httpx.AsyncClient, consulta: str) -> list:
+    r = await cli.get(f"{PROMETHEUS_URL}/api/v1/query", params={"query": consulta})
+    r.raise_for_status()
+    return r.json()["data"]["result"]
+
+
+async def _prom_rango(cli: httpx.AsyncClient, consulta: str, segundos: int = 3600, paso: int = 60) -> list:
+    fin = time.time()
+    r = await cli.get(f"{PROMETHEUS_URL}/api/v1/query_range",
+                      params={"query": consulta, "start": fin - segundos, "end": fin, "step": paso})
+    r.raise_for_status()
+    return r.json()["data"]["result"]
+
+
+def _escalar(resultado: list):
+    """Primer valor numerico de una consulta instantanea, o None si no hay datos."""
+    for serie in resultado:
+        try:
+            v = float(serie["value"][1])
+        except (KeyError, IndexError, TypeError, ValueError):
+            continue
+        if v == v and abs(v) != float("inf"):  # descarta NaN e infinitos
+            return v
+    return None
+
+
+def _por_etiqueta(resultado: list, etiqueta: str) -> dict:
+    salida = {}
+    for serie in resultado:
+        try:
+            salida[serie["metric"][etiqueta]] = float(serie["value"][1])
+        except (KeyError, IndexError, TypeError, ValueError):
+            continue
+    return salida
+
+
+@app.get("/api/sla")
+async def sla(_: dict = Depends(usuario_actual)):
+    """Indicadores del SLA leidos de Prometheus y comparados con su meta, mas el resumen de seguridad."""
+    consultas = [c for _, _, c, *_ in SLA_INDICADORES] + [
+        "openpulse_service_up",
+        "openpulse_service_latency_ms",
+        "avg_over_time(openpulse_service_up[24h]) * 100",
+        "count_over_time(openpulse_service_up[24h])",
+        "openpulse_voice_calls_active",
+        "openpulse_security_fail2ban",
+        "openpulse_security_nft_dropped_packets",
+    ]
+    try:
+        async with httpx.AsyncClient(timeout=6) as cli:
+            res = await asyncio.gather(*[_prom(cli, c) for c in consultas],
+                                       _prom_rango(cli, "openpulse_service_latency_ms"))
+    except Exception as e:  # noqa: BLE001 - sin Prometheus no hay datos que comparar
+        raise HTTPException(502, f"No se pudo consultar Prometheus ({type(e).__name__})")
+    *instantaneas, serie_lat = res
+    n = len(SLA_INDICADORES)
+    up, lat, disp, muestras, activas, f2b, nft = instantaneas[n:]
+
+    indicadores = []
+    for (iid, nombre, _, unidad, sentido, meta, aviso, texto_meta, nota), r in zip(SLA_INDICADORES, instantaneas[:n]):
+        valor = _escalar(r)
+        if valor is not None:
+            valor = round(valor, 2 if iid in ("disponibilidad", "mos", "perdida") else 1)
+        else:
+            nota = "sin llamadas activas" if iid in INDICADORES_VOZ else "sin datos en Prometheus"
+        indicadores.append({"id": iid, "nombre": nombre, "valor": valor, "unidad": unidad, "meta": texto_meta,
+                            "estado": _evaluar(valor, sentido, meta, aviso), "nota": nota})
+
+    estado_up, ms_actual = _por_etiqueta(up, "servicio"), _por_etiqueta(lat, "servicio")
+    disp_24h, n_muestras = _por_etiqueta(disp, "servicio"), _por_etiqueta(muestras, "servicio")
+    servicios = [{"servicio": s, "activo": estado_up.get(s) == 1, "latencia_ms": round(ms_actual.get(s, 0), 1),
+                  "disponibilidad_pct": round(disp_24h[s], 2) if s in disp_24h else None}
+                 for s in sorted(set(estado_up) | set(disp_24h))]
+    latencia = {}
+    for serie in serie_lat:
+        nombre = serie.get("metric", {}).get("servicio")
+        if nombre:
+            latencia[nombre] = [[int(float(t)), round(float(v), 1)] for t, v in serie.get("values", [])]
+
+    return {
+        "hora": datetime.datetime.now().strftime("%H:%M:%S"),
+        "ventana_horas": round(max(n_muestras.values(), default=0) * SCRAPE_EXPORTADOR_S / 3600, 1),
+        "llamadas_activas": int(_escalar(activas) or 0),
+        "indicadores": indicadores,
+        "servicios": servicios,
+        "latencia": latencia,
+        "seguridad": {"fail2ban": {k: int(v) for k, v in _por_etiqueta(f2b, "dato").items()},
+                      "descartes": {k: int(v) for k, v in _por_etiqueta(nft, "regla").items()}},
+    }
+
+
 # ------------------------------------------------------------------ asistente IA (chat)
 @app.post("/api/chat")
 async def chat(request: Request, consulta: chat_pool.Consulta, usuario: dict = Depends(usuario_actual)):

@@ -86,10 +86,12 @@
           "color": { "mode": "thresholds" },
           "max": 4.5,
           "min": 1,
+          "noValue": "Sin llamadas activas",
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "red", "value": null },
+              { "color": "#808080", "value": null },
+              { "color": "red", "value": 1 },
               { "color": "yellow", "value": 3.6 },
               { "color": "green", "value": 4.0 }
             ]
@@ -122,10 +124,12 @@
         "defaults": {
           "color": { "mode": "thresholds" },
           "unit": "ms",
+          "noValue": "Sin llamadas activas",
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "green", "value": null },
+              { "color": "#808080", "value": null },
+              { "color": "green", "value": 0 },
               { "color": "yellow", "value": 25 },
               { "color": "red", "value": 30 }
             ]
@@ -160,10 +164,12 @@
         "defaults": {
           "color": { "mode": "thresholds" },
           "unit": "percent",
+          "noValue": "Sin llamadas activas",
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "red", "value": null },
+              { "color": "#808080", "value": null },
+              { "color": "red", "value": 0 },
               { "color": "green", "value": 95 }
             ]
           }
@@ -226,7 +232,8 @@
           "refId": "A"
         }
       ],
-      "title": "KPIs Colaboración (Chat ≤2s, Presencia ≤5s, Docs ≤5s)",
+      "description": "Estimación a partir de la latencia HTTP de Nextcloud y Collabora; no es una medición directa. La medición real de chat y presencia está en resultados/chat_presencia_*.md.",
+      "title": "KPIs Colaboración · estimación (Chat ≤2s, Presencia ≤5s, Docs ≤5s)",
       "type": "bargauge"
     }
   ],

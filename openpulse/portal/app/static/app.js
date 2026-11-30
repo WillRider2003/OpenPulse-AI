@@ -87,6 +87,7 @@ function ir() {
   $("#crumb").textContent = PAGINAS[pagina];
   menuAbierto(false);
   if (pagina === "operacion" || pagina === "resumen") cargarEstado();
+  if (pagina === "operacion") cargarSla();
   if (pagina === "resumen" || pagina === "telefonia" || pagina === "chat-video") cargarPresencia();
   if (pagina === "chat-video") cargarReunionesHoy();
   window.scrollTo(0, 0);
@@ -202,13 +203,13 @@ async function iniciar() {
   };
   iniciarTelefono();
   iniciarTalk();
-  $$("[data-refresh]").forEach((b) => { b.onclick = cargarEstado; });
+  $$("[data-refresh]").forEach((b) => { b.onclick = () => { cargarEstado(); if (location.hash === "#operacion") cargarSla(); }; });
   iniciarChat();
   iniciarActas();
   $$(".tabs button").forEach((b) => { b.onclick = () => { location.hash = b.dataset.tab === "actas" ? "#actas" : "#asistente"; }; });
   window.addEventListener("hashchange", ir);
   ir();
-  setInterval(() => { if (!document.hidden && ["", "#resumen", "#operacion"].includes(location.hash)) cargarEstado(); }, 30000);
+  setInterval(() => { if (!document.hidden && ["", "#resumen", "#operacion"].includes(location.hash)) { cargarEstado(); if (location.hash === "#operacion") cargarSla(); } }, 30000);
 }
 
 const sip = (ext) => `sip:${ext}@${S.cfg.host}`;
@@ -264,7 +265,74 @@ async function cargarEstado() {
   $("#estadoTabla").innerHTML = d.servicios.map((s) => `
     <tr><td><b>${esc(s.nombre)}</b></td><td>${esc(s.detalle)}</td><td><span class="pill ${s.estado}">${TXT_ESTADO[s.estado]}</span></td>
     <td style="font-family:var(--mono)">${s.ms} ms</td><td class="crumbs">${esc(s.nota)}</td></tr>`).join("");
-  $("#estadoHora").textContent = `Última comprobación: ${d.hora}`;
+  $("#estadoHora").textContent = `Última comprobación: ${new Date().toLocaleTimeString("es-PE")}`;
+}
+
+/* ------------------------------------------------------------------ cumplimiento del SLA (Prometheus) */
+const TXT_SLA = { ok: "Cumple", degradado: "Cerca del límite", caido: "No cumple", wait: "Sin datos" };
+const num = (v, d = 1) => Number(v).toLocaleString("es", { maximumFractionDigits: d });
+const hhmm = (t) => new Date(t * 1000).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" });
+async function cargarSla() {
+  if (!S.cfg || !$("#slaIndicadores")) return;
+  let d;
+  try { d = await api("/api/sla"); } catch (e) {
+    $("#slaHora").textContent = e.message;
+    return;
+  }
+  $("#slaHora").textContent = `Medido por Prometheus · ${d.llamadas_activas} llamada(s) activa(s) · actualizado ${new Date().toLocaleTimeString("es-PE")}`;
+  $("#slaIndicadores").innerHTML = d.indicadores.map((i) => `
+    <div class="card card-b sla-ind">
+      <div class="sla-top"><b>${esc(i.nombre)}</b><span class="pill ${i.estado}">${TXT_SLA[i.estado]}</span></div>
+      <div class="sla-val">${i.valor === null ? "—" : `${num(i.valor, 2)}${i.unidad ? " " + esc(i.unidad) : ""}`}</div>
+      <p class="sub">Meta ${esc(i.meta)} · ${esc(i.nota)}</p>
+    </div>`).join("");
+
+  // Disponibilidad: puntos sobre una escala 95-100 % con la meta (99,5 %) marcada; no son barras, asi que
+  // la escala recortada no exagera longitudes.
+  const ESC_MIN = 95;
+  const pos = (p) => Math.max(0, Math.min(100, (p - ESC_MIN) / (100 - ESC_MIN) * 100));
+  $("#slaVentana").textContent = `Ventana medida: ${num(d.ventana_horas)} h (máx. 24 h) · meta ≥ 99,5 %`;
+  const disp = d.servicios.filter((s) => s.disponibilidad_pct !== null);
+  $("#slaDisp").innerHTML = disp.length ? `
+    <div class="dot-axis"><span></span><span class="axis-scale"><i style="left:0">95 %</i><i style="left:${pos(99.5)}%">meta 99,5 % ┆</i></span><span></span></div>
+    ${disp.map((s) => `
+    <div class="dot-row" title="${esc(s.servicio)}: ${num(s.disponibilidad_pct, 2)} % disponible">
+      <span class="dot-lbl">${esc(s.servicio)}</span>
+      <span class="dot-track"><i class="dot-meta" style="left:${pos(99.5)}%"></i><i class="dot" style="left:${pos(s.disponibilidad_pct)}%"></i></span>
+      <span class="dot-val">${num(s.disponibilidad_pct, 2)} %</span>
+    </div>`).join("")}` : `<p class="sub">Sin datos de disponibilidad en Prometheus.</p>`;
+
+  // Latencia: un minigrafico por servicio (mismo color; el nombre identifica la serie)
+  const series = Object.entries(d.latencia).sort(([a], [b]) => a.localeCompare(b));
+  $("#slaLat").innerHTML = series.length ? series.map(([nombre, pts]) => {
+    if (!pts.length) return "";
+    const W = 300, H = 44, P = 3;
+    const t0 = pts[0][0], t1 = pts[pts.length - 1][0] || t0 + 1;
+    const vmax = Math.max(...pts.map((p) => p[1]), 1) * 1.15;
+    const x = (t) => P + (t - t0) / Math.max(1, t1 - t0) * (W - 2 * P);
+    const y = (v) => H - P - v / vmax * (H - 2 * P);
+    const linea = pts.map((p) => `${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join(" ");
+    const meta = vmax > 1000 ? `<line class="spark-meta" x1="${P}" x2="${W - P}" y1="${y(1000)}" y2="${y(1000)}"/>` : "";
+    const paso = (W - 2 * P) / pts.length;
+    const zonas = pts.map((p) => `<rect x="${(x(p[0]) - paso / 2).toFixed(1)}" y="0" width="${paso.toFixed(1)}" height="${H}"><title>${esc(nombre)} · ${hhmm(p[0])} · ${num(p[1])} ms</title></rect>`).join("");
+    const ult = pts[pts.length - 1][1], mx = Math.max(...pts.map((p) => p[1]));
+    return `<div class="spark-row">
+      <span class="dot-lbl">${esc(nombre)}</span>
+      <svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Latencia de ${esc(nombre)}: actual ${num(ult)} ms, máxima ${num(mx)} ms">${meta}<polyline points="${linea}"/><g class="spark-hit">${zonas}</g></svg>
+      <span class="dot-val">${num(ult)} ms<small>máx. ${num(mx)}</small></span>
+    </div>`;
+  }).join("") : `<p class="sub">Sin datos de latencia en Prometheus.</p>`;
+
+  // Seguridad: estado real de fail2ban y descartes de nftables
+  const f = d.seguridad.fail2ban, x = d.seguridad.descartes;
+  const total = Object.values(x).reduce((a, b) => a + b, 0);
+  const tile = (titulo, valor, detalle) => `<div class="card card-b"><p class="sub">${titulo}</p><div class="sla-val">${valor}</div><p class="sub">${detalle}</p></div>`;
+  $("#slaSeg").innerHTML = (Object.keys(f).length || Object.keys(x).length) ? [
+    tile("IPs bloqueadas ahora", f.bloqueadas_ahora ?? "—", "bloqueo de 1 h tras 3 fallos"),
+    tile("Bloqueos en total", f.bloqueos_totales ?? "—", "desde que arrancó fail2ban"),
+    tile("Intentos fallidos", f.fallos_totales ?? "—", "autenticación SIP rechazada"),
+    tile("Paquetes descartados", num(total, 0), `lista negra ${num(x.lista_negra ?? 0, 0)} · límite UDP ${num(x.limite_sip_udp ?? 0, 0)} · límite TLS ${num(x.limite_sip_tls ?? 0, 0)}`),
+  ].join("") : `<p class="sub" style="padding:16px 18px">Sin datos: fail2ban o nftables no responden en la central.</p>`;
 }
 
 /* ------------------------------------------------------------------ chat con el asistente */

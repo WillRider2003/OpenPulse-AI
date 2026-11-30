@@ -311,6 +311,23 @@
           <div class="card-h"><div class="ico g"><svg class="i" data-i="pulse"></svg></div><div><h3>Servicios</h3><p id="estadoHora">—</p></div><div class="sp"></div><button class="btn sm" data-refresh><svg class="i" data-i="refresh"></svg>Actualizar</button></div>
           <div style="overflow-x:auto"><table class="t"><thead><tr><th>Servicio</th><th>Componente</th><th>Estado</th><th>Respuesta</th><th>Detalle</th></tr></thead><tbody id="estadoTabla"></tbody></table></div>
         </div>
+        <h2 class="sec">Cumplimiento del SLA</h2>
+        <p class="sub" id="slaHora">Indicadores medidos por Prometheus y comparados con su meta.</p>
+        <div class="grid g3" id="slaIndicadores"></div>
+        <div class="grid g2" style="margin-top:16px">
+          <div class="card">
+            <div class="card-h"><div class="ico g"><svg class="i" data-i="pulse"></svg></div><div><h3>Disponibilidad por servicio</h3><p id="slaVentana">—</p></div></div>
+            <div class="viz" id="slaDisp"></div>
+          </div>
+          <div class="card">
+            <div class="card-h"><div class="ico b"><svg class="i" data-i="chart"></svg></div><div><h3>Latencia por servicio</h3><p>Última hora · meta ≤ 1000 ms</p></div></div>
+            <div class="viz" id="slaLat"></div>
+          </div>
+        </div>
+        <div class="card" style="margin-top:16px">
+          <div class="card-h"><div class="ico p"><svg class="i" data-i="shield"></svg></div><div><h3>Seguridad de la central</h3><p>fail2ban y nftables en Asterisk</p></div></div>
+          <div class="grid g4 viz" id="slaSeg"></div>
+        </div>
         <h2 class="sec">Metas del SLA</h2>
         <p class="sub">Indicadores comprometidos con el cliente (ver Informe Final).</p>
         <div class="grid g4">

@@ -3,10 +3,11 @@
 OpenPulse AI - Exportador Prometheus de Metricas del SLA en Tiempo Real (:9105/metrics)
 Sondea continuamente los servicios reales de la red Docker (Nextcloud, Collabora,
 Keycloak, Caddy HTTPS, Valkey y Asterisk SIP-TLS) y expone las metricas de
-disponibilidad, latencia, calidad de voz (MOS/Jitter) y KPIs de colaboracion
-para el tablero "OpenPulse AI - SLA" en Grafana OSS.
+disponibilidad, latencia, calidad de voz (MOS/Jitter), KPIs de colaboracion y el estado
+de seguridad (fail2ban y descartes de nftables) para el portal y el tablero "OpenPulse AI - SLA" en Grafana OSS.
 """
 import http.server
+import re
 import socket
 import ssl
 import subprocess
@@ -95,6 +96,43 @@ def leer_voz_asterisk():
     }
 
 
+
+def leer_seguridad():
+    """Lee el estado real de fail2ban (jail 'asterisk') y los contadores de descarte de nftables.
+
+    Devuelve un dict con lo que se pudo leer; si fail2ban o nft no responden, esa parte queda fuera
+    (no se publica un valor inventado).
+    """
+    datos = {}
+    try:
+        out = subprocess.check_output(["fail2ban-client", "status", "asterisk"],
+                                      stderr=subprocess.DEVNULL, text=True, timeout=2)
+        campos = {"Currently failed": "fallos_actuales", "Total failed": "fallos_totales",
+                  "Currently banned": "bloqueadas_ahora", "Total banned": "bloqueos_totales"}
+        for linea in out.splitlines():
+            for clave, nombre in campos.items():
+                if clave + ":" in linea:
+                    datos[nombre] = int(linea.split(":", 1)[1].strip() or 0)
+    except Exception:
+        pass
+    try:
+        out = subprocess.check_output(["nft", "list", "table", "inet", "openpulse_security"],
+                                      stderr=subprocess.DEVNULL, text=True, timeout=2)
+        reglas = {"IP bloqueada por fail2ban": "lista_negra",
+                  "Anti-Flood SIP UDP": "limite_sip_udp",
+                  "Anti-Flood SIP-TLS": "limite_sip_tls"}
+        descartes = {}
+        for m in re.finditer(r'counter packets (\d+) bytes \d+ drop comment "([^"]+)"', out):
+            for prefijo, nombre in reglas.items():
+                if m.group(2).startswith(prefijo):
+                    descartes[nombre] = int(m.group(1))
+        if descartes:
+            datos["descartes"] = descartes
+    except Exception:
+        pass
+    return datos
+
+
 class MetricsHandler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path != "/metrics":
@@ -158,6 +196,17 @@ class MetricsHandler(http.server.BaseHTTPRequestHandler):
                 "# TYPE openpulse_voice_sla_compliant_ratio gauge",
                 f"openpulse_voice_sla_compliant_ratio {voz['sla_pct']}",
             ]
+
+        seg = leer_seguridad()
+        f2b = [(k, seg[k]) for k in ("fallos_actuales", "fallos_totales", "bloqueadas_ahora", "bloqueos_totales") if k in seg]
+        if f2b:
+            lines += ["# HELP openpulse_security_fail2ban Estado real del jail 'asterisk' de fail2ban",
+                      "# TYPE openpulse_security_fail2ban gauge"]
+            lines += [f'openpulse_security_fail2ban{{dato="{k}"}} {v}' for k, v in f2b]
+        if seg.get("descartes"):
+            lines += ["# HELP openpulse_security_nft_dropped_packets Paquetes descartados por las reglas de nftables",
+                      "# TYPE openpulse_security_nft_dropped_packets counter"]
+            lines += [f'openpulse_security_nft_dropped_packets{{regla="{k}"}} {v}' for k, v in seg["descartes"].items()]
 
         body = ("\n".join(lines) + "\n").encode("utf-8")
         self.send_response(200)
