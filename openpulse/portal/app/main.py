@@ -905,12 +905,12 @@ _TOKEN_SALA = r"^[a-z0-9]{4,32}$"
 
 
 async def _talk(request: Request, metodo: str, ruta: str, datos: dict | None = None,
-                params: dict | None = None, espera_s: float = 20):
+                params: dict | None = None, espera_s: float = 20, errores: dict[int, str] | None = None):
     sid = request.session.get("sid")
     if not sid:
         raise HTTPException(401, "Inicia sesion con Keycloak")
     return await talk_usuario.ocs(sid, KC_BACKCHANNEL, KC_CLIENT_ID, NC_INTERNAL, metodo, ruta,
-                                  datos=datos, params=params, espera_s=espera_s)
+                                  datos=datos, params=params, espera_s=espera_s, errores=errores)
 
 
 @app.get("/api/talk/diagnostico")
