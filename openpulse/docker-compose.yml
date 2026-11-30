@@ -119,6 +119,7 @@ services:
 
   asterisk:
     build: ./asterisk
+    hostname: openpulse-pbx   # nombre valido en SIP: el ID del contenedor puede empezar con digito y JsSIP descarta el INVITE
     restart: unless-stopped
     cap_add:
       - NET_ADMIN
