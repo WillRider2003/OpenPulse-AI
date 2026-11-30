@@ -25,16 +25,19 @@ services:
   # Directorio central de identidades OpenLDAP (OpenLDAP Public License - OSI)
   openldap:
     image: osixia/openldap:1.5.0
+    hostname: openldap
     restart: unless-stopped
     environment:
       LDAP_ORGANISATION: "OpenPulse AI - Estudio Contable Andes"
       LDAP_DOMAIN: "openpulse.local"
+      LDAP_TLS_VERIFY_CLIENT: never
       LDAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD}
     ports:
-      - "389:389"
+      - "127.0.0.1:389:389"
     volumes:
       - ldap_data:/var/lib/ldap
       - ldap_config:/etc/ldap/slapd.d
+      - ldap_tls:/container/service/slapd/assets/certs
     networks:
       - openpulse_net
 
@@ -66,7 +69,7 @@ services:
     ports:
       - "9980:9980"
     environment:
-      aliasgroup1: "http://${HOST_IP}:8080,https://${HOST_IP}:8443,http://localhost:8080"
+      aliasgroup1: "http://nextcloud:80,http://${HOST_IP}:8080,https://${HOST_IP}:8443,http://localhost:8080"
       username: ${COLLABORA_ADMIN}
       password: ${COLLABORA_PASSWORD}
       extra_params: --o:ssl.enable=false --o:ssl.termination=false
@@ -82,15 +85,20 @@ services:
     ports:
       - "8081:8080"
     environment:
+      KC_HOSTNAME: ${KC_HOSTNAME:-}
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_ADMIN}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD}
     volumes:
       - kc_data:/opt/keycloak/data
+      - ./keycloak/themes/openpulse:/opt/keycloak/themes/openpulse:ro
+      - ./caddy/ldap-trust:/opt/keycloak/conf/truststores/openpulse-ldap:ro
     networks:
       - openpulse_net
 
   # Proxy inverso HTTPS con CA interna para Nextcloud (:8443), Keycloak (:8444) y Collabora (:9443)
   caddy:
+    environment:
+      OPENPULSE_HOST: ${HOST_IP}
     image: caddy:2.8.4-alpine
     restart: unless-stopped
     depends_on:
@@ -103,7 +111,7 @@ services:
       - "9443:9443"
       - "8445:8445"   # Portal unificado OpenPulse en HTTPS (necesario para grabar con el microfono)
     volumes:
-      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${CADDY_FILE:-./caddy/Caddyfile}:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
     networks:
@@ -111,17 +119,35 @@ services:
 
   asterisk:
     build: ./asterisk
+    hostname: openpulse-pbx   # nombre valido en SIP: el ID del contenedor puede empezar con digito y JsSIP descarta el INVITE
     restart: unless-stopped
     cap_add:
       - NET_ADMIN
+    environment:
+      ASTERISK_HOST_IP: ${HOST_IP}
     ports:
       - "5070:5060/udp"
       - "5061:5061/tcp"
-      - "8088:8088/tcp"
-      - "8089:8089/tcp"
+      - "127.0.0.1:8088:8088/tcp"
+      - "127.0.0.1:8089:8089/tcp"
       - "10000-10100:10000-10100/udp"
     volumes:
-      - ./asterisk/conf/pjsip.conf:/etc/asterisk/pjsip.conf
+      - type: bind
+        source: ${ASTERISK_PJSIP_FILE:-./asterisk/conf/generado/pjsip.base.conf}
+        target: /etc/asterisk/pjsip.conf
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./asterisk/conf/generado/voicemail.conf
+        target: /etc/asterisk/voicemail.conf
+        read_only: true
+        bind:
+          create_host_path: false
+      - ./asterisk/conf/generado/keys:/etc/asterisk/keys
+      - asterisk_voicemail:/var/spool/asterisk/voicemail
+      - asterisk_grabaciones:/var/spool/asterisk/monitor   # grabaciones *3 (el portal las lee para generar actas)
+      - ./asterisk/conf/features.conf:/etc/asterisk/features.conf
       - ./asterisk/conf/extensions.conf:/etc/asterisk/extensions.conf
       - ./asterisk/conf/rtp.conf:/etc/asterisk/rtp.conf
       - ./asterisk/conf/http.conf:/etc/asterisk/http.conf
@@ -140,6 +166,7 @@ services:
     ports:
       - "3478:3478/udp"
       - "3478:3478/tcp"
+      - "49160-49200:49160-49200/udp"
     command:
       - -n
       - --log-file=stdout
@@ -148,16 +175,22 @@ services:
       - --static-auth-secret=${TURN_SECRET:-OpenPulseTurnSecret2026!}
       - --allowed-peer-ip=172.16.0.0-172.31.255.255   # permite retransmitir audio WebRTC hacia Asterisk en la red Docker
       - --realm=openpulse.local
+      - --min-port=49160
+      - --max-port=49200
+      - --external-ip=${TURN_EXTERNAL_IP:-${HOST_IP}}
     networks:
       - openpulse_net
 
   uptime-kuma:
     image: louislam/uptime-kuma:1.23.15
     restart: unless-stopped
+    environment:
+      NODE_EXTRA_CA_CERTS: /app/openpulse-certs/caddy_root_ca.crt
     ports:
       - "3001:3001"
     volumes:
       - kuma_data:/app/data
+      - ./caddy:/app/openpulse-certs:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks:
       - openpulse_net
@@ -166,7 +199,7 @@ services:
     image: prom/prometheus:v2.55.1
     restart: unless-stopped
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
@@ -201,15 +234,28 @@ services:
       - nextcloud
       - keycloak
     ports:
-      - "8090:8000"
+      - "127.0.0.1:8090:8000"
+    env_file:
+      - path: ./.env.chat
+        required: false
+    volumes:
+      - portal_data:/var/lib/openpulse
+      - asterisk_grabaciones:/var/lib/openpulse-grabaciones
     environment:
+      TZ: PET5   # hora de Lima (UTC-5, sin horario de verano) para nombres de reuniones y actas
       HOST_IP: ${HOST_IP}
-      KC_REALM_URL: http://${HOST_IP}:8081/realms/openpulse
+      KC_REALM_URL: ${KC_REALM_URL:-http://${HOST_IP}:8081/realms/openpulse}
+      KC_BACKCHANNEL_URL: ${KC_BACKCHANNEL_URL:-}
+      PORTAL_SECURE_COOKIE: ${PORTAL_SECURE_COOKIE:-false}
+      PORTAL_SECRET: ${PORTAL_SECRET:-}
+      CHAT_API_POOL: ${CHAT_API_POOL:-[]}
+      OPENPULSE_NC_UID_MODE: ${OPENPULSE_NC_UID_MODE:-legacy}
+      NC_SSO_PROVIDER_ID: ${NC_SSO_PROVIDER_ID:-}
       KC_CLIENT_ID: portal
       NC_INTERNAL_URL: http://nextcloud
       NC_PUBLIC_URL: http://${HOST_IP}:8080
       NC_BOT_USER: asistente
-      NC_BOT_PASSWORD: ${USERS_PASSWORD}
+      NC_BOT_PASSWORD: ${NC_BOT_PASSWORD:-${USERS_PASSWORD}}
       TALK_ROOM_NAME: Actas Andes
       OLLAMA_URL: http://ollama:11434
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}
@@ -260,6 +306,9 @@ volumes:
   kc_data:
   ldap_data:
   ldap_config:
+  ldap_tls:
+  asterisk_voicemail:
+  asterisk_grabaciones:
   caddy_data:
   caddy_config:
   kuma_data:
@@ -267,3 +316,4 @@ volumes:
   grafana_data:
   ollama_data:
   whisper_cache:
+  portal_data:
