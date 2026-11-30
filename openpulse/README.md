@@ -77,7 +77,19 @@ Para instalar o actualizar Asterisk desde macOS o Windows, sigue la [guía de Te
 CHAT_API_POOL='[{"nombre":"Ollama de respaldo","tipo":"ollama","url":"http://ollama-respaldo:11434","modelo":"qwen2.5:7b","externo":false},{"nombre":"Proveedor externo","tipo":"openai","url":"https://api.ejemplo.invalid/v1","modelo":"modelo-configurado","externo":true,"clave_env":"OPENPULSE_CHAT_KEY"}]'
 ```
 
-Configura las credenciales de chat en `.env.chat` con el nombre indicado en `clave_env` y recrea el portal. Sigue la política de datos de tu organización al elegir los proveedores. Por defecto solo se consulta el pool local. El asistente puede probar otro servicio si el primero falla antes de generar texto. Si se corta una respuesta ya iniciada, informa del error y permite reintentar. El audio, la transcripción y la publicación de actas usan los servicios locales aunque el chat tenga proveedores externos.
+Configura las credenciales de chat en `.env.chat` con el nombre indicado en `clave_env` y recrea el portal. El asistente busca primero en la [guía rápida de OpenPulse](portal/app/GUIA_OPENPULSE.md). A la cuenta administradora también le muestra la ayuda de la [guía de administración](portal/app/GUIA_ADMINISTRACION.md). Las preguntas que coinciden con una guía se resuelven sin consultar un modelo.
+
+**IA local** usa Ollama y puede recibir una parte del historial como contexto. **IA externa** requiere sesión de Keycloak y una selección explícita por envío. Al proveedor externo se le envían el mensaje actual y, si corresponde, fragmentos de la guía general. El servidor bloquea patrones reconocibles de credenciales o intentos de sustituir las instrucciones. Los modelos trabajan con texto y las acciones administrativas requieren los permisos del portal. El audio, la transcripción y la publicación de actas usan los servicios locales.
+
+## Administración del portal
+
+En una instalación existente, ejecuta `python3 scripts/provisionar-admin.py --project NOMBRE_DEL_PROYECTO` y reconstruye el servicio `portal`. El script solicita una contraseña temporal si crea la cuenta `admin` en el realm `openpulse`. En el primer acceso, Keycloak solicita cambiarla y vincular un autenticador. La credencial de servicio queda en `.env.admin` con permisos privados.
+
+El panel permite suspender o reactivar cuentas de Keycloak, definir la duración absoluta de las sesiones del portal y controlar el acceso a Ollama y a los proveedores externos. El cambio de duración puede acortar sesiones activas. La guía de preguntas frecuentes sigue disponible sin modelos. El portal admite una sola cuenta activa por perfil del navegador.
+
+La auditoría conserva hasta seis meses calendario de eventos del portal, accesos, cambios administrativos, uso de IA y cambios detectados en los servicios. El CSV respeta los filtros y los límites de retención. El panel trabaja con eventos estructurados y comprobaciones de salud. Los registros técnicos sin procesar se consultan en los servicios de Docker correspondientes.
+
+La presencia del directorio se actualiza cada 15 segundos en una vista activa. Combina actividad autenticada del portal y estados de Nextcloud. Cerrar sesión retira inmediatamente la actividad de esa sesión. Si se cierra la pestaña, la señal del portal caduca después de 60 segundos.
 
 ## Alcance operativo
 

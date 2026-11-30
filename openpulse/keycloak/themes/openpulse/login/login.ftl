@@ -14,11 +14,6 @@
                     <#list 1..9 as bar><i></i></#list>
                 </div>
             </aside>
-            <#if url.loginAction?matches("^https://[^/]+:8444/.*$")>
-                <a class="op-login-home" href="${url.loginAction?replace('^https://([^/]+):8444/.*$', 'https://$1:8445/', 'r')}">
-                    ${msg("openpulseBackHome")}
-                </a>
-            </#if>
         </#if>
         <div id="kc-form">
           <div id="kc-form-wrapper">
@@ -95,6 +90,11 @@
             </#if>
             </div>
         </div>
+        <#if ((client.clientId)!"") == "portal" && realm.password && url.loginAction?matches("^https://[^/]+:8444/.*$")>
+            <a class="op-login-home" href="${url.loginAction?replace('^https://([^/]+):8444/.*$', 'https://$1:8445/', 'r')}">
+                ${msg("openpulseBackHome")}
+            </a>
+        </#if>
         <script type="module" src="${url.resourcesPath}/js/passwordVisibility.js"></script>
     <#elseif section = "info" >
         <#if realm.password && realm.registrationAllowed && !registrationDisabled??>

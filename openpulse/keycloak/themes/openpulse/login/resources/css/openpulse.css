@@ -81,6 +81,7 @@ html.login-pf,
 }
 
 .login-pf-page .card-pf {
+    box-sizing: border-box;
     width: min(100%, 454px);
     margin-inline: auto;
     padding: clamp(20px, 6vw, 32px);
@@ -134,8 +135,18 @@ html.login-pf,
     color: var(--op-ink);
 }
 
+.login-pf-page #kc-locale-dropdown {
+    position: relative;
+}
+
 .login-pf-page #kc-locale-dropdown ul {
-    top: 100%;
+    display: none;
+    position: absolute;
+    inset: 100% 0 auto auto;
+    z-index: 2;
+    width: max-content;
+    min-width: 0;
+    max-width: min(14rem, calc(100vw - 4rem));
     overflow: hidden;
     background: var(--op-card);
     border: 1px solid var(--op-line);
@@ -144,6 +155,7 @@ html.login-pf,
 
 .login-pf-page #kc-locale-dropdown a {
     color: var(--op-ink);
+    overflow-wrap: anywhere;
 }
 
 .login-pf-page #kc-locale-dropdown a:hover,
@@ -253,6 +265,10 @@ html.login-pf,
     border-radius: 12px;
     font-size: 15px;
     font-weight: 700;
+}
+
+#kc-form-login :is(#username, #kc-login) {
+    width: 100%;
 }
 
 #kc-login:hover {
@@ -435,18 +451,19 @@ ul#kc-totp-supported-apps {
 }
 
 .login-pf-page:has(.op-login-brand) {
-    padding: 18px 20px 40px;
+    padding: 20px clamp(12px, 4vw, 20px) 32px;
 }
 
 .login-pf-page:has(.op-login-brand) #kc-header {
-    width: min(100%, 960px);
-    margin: 0 auto 38px;
+    width: min(100%, 454px);
+    margin: 0 auto 16px;
     text-align: start;
 }
 
 .login-pf-page:has(.op-login-brand) #kc-header-wrapper {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 9px;
     font-size: 19px;
 }
@@ -461,55 +478,18 @@ ul#kc-totp-supported-apps {
     display: none;
 }
 
-.login-pf-page .card-pf:has(.op-login-brand) {
-    --op-login-padding: clamp(28px, 4.8vw, 56px);
-    position: relative;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: auto 1fr;
-    width: min(100%, 960px);
-    max-width: none;
-    min-height: 502px;
-    padding: 0;
-}
-
-.card-pf:has(.op-login-brand) > :is(.login-pf-header, #kc-content) {
-    grid-column: 2;
-    min-width: 0;
-    padding-inline: var(--op-login-padding);
-}
-
 .card-pf:has(.op-login-brand) .login-pf-header {
-    padding-top: 32px;
-    margin-bottom: 24px;
     text-align: start;
-}
-
-.card-pf:has(.op-login-brand) #kc-locale {
-    margin-bottom: 23px;
 }
 
 .card-pf:has(.op-login-brand) #kc-page-title {
-    font-size: clamp(25px, 3.6vw, 33px);
+    font-size: clamp(23px, 4.8vw, 33px);
     text-align: start;
-}
-
-.card-pf:has(.op-login-brand) #kc-content {
-    padding-bottom: var(--op-login-padding);
+    overflow-wrap: anywhere;
 }
 
 .op-login-brand {
-    position: absolute;
-    inset: 0 50% 0 0;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: flex-start;
-    min-width: 0;
-    padding: var(--op-login-padding);
-    border-radius: 23px 0 0 23px;
-    background: radial-gradient(ellipse at bottom right, #184952, transparent 85%), #0d1829;
-    color: #f1f7ff;
+    display: none;
 }
 
 .op-login-mark {
@@ -569,12 +549,11 @@ ul#kc-totp-supported-apps {
 }
 
 .op-login-home {
-    position: absolute;
-    top: -74px;
-    inset-inline-end: 0;
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    min-height: 38px;
+    justify-content: center;
+    min-height: 44px;
+    margin-top: 8px;
     color: var(--op-muted);
     font-size: 14px;
     font-weight: 650;
@@ -584,67 +563,74 @@ ul#kc-totp-supported-apps {
     color: var(--op-accent);
 }
 
-@media (max-width: 680px) {
-    .login-pf-page:has(.op-login-brand) {
-        padding-inline: 14px;
+@media (max-width: 760px) {
+    .login-pf-page #kc-locale-dropdown button,
+    .login-pf-page #kc-locale-dropdown a {
+        min-height: 44px;
     }
 
-    .login-pf-page:has(.op-login-brand) #kc-header {
-        margin-bottom: 22px;
+    .login-pf-page #kc-locale-dropdown a {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
     }
 
     .login-pf-page .card-pf:has(.op-login-brand) {
-        --op-login-padding: 22px;
-        grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: auto auto 1fr;
-        min-height: 0;
         border-radius: 20px;
     }
+}
 
-    .card-pf:has(.op-login-brand) :is(#kc-content, #kc-content-wrapper) {
-        display: contents;
+@media (min-width: 761px) {
+    .login-pf-page:has(.op-login-brand) #kc-header {
+        width: min(100%, 960px);
+        margin-bottom: 38px;
+    }
+
+    .login-pf-page .card-pf:has(.op-login-brand) {
+        --op-login-padding: clamp(28px, 4.8vw, 56px);
+        position: relative;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-rows: auto 1fr;
+        width: min(100%, 960px);
+        max-width: none;
+        min-height: 502px;
+        padding: 0;
+    }
+
+    .card-pf:has(.op-login-brand) > :is(.login-pf-header, #kc-content) {
+        grid-column: 2;
+        min-width: 0;
+        padding-inline: var(--op-login-padding);
     }
 
     .card-pf:has(.op-login-brand) .login-pf-header {
-        grid-area: 2 / 1;
-        margin-bottom: 16px;
-        padding: 16px var(--op-login-padding) 0;
+        padding-top: 32px;
+        margin-bottom: 24px;
     }
 
-    .card-pf:has(.op-login-brand) #kc-locale {
-        margin-bottom: 12px;
-    }
-
-    .card-pf:has(.op-login-brand) #kc-content-wrapper > :not(.op-login-brand, .op-login-home) {
-        grid-column: 1;
-        margin-inline: var(--op-login-padding);
-    }
-
-    .card-pf:has(.op-login-brand) #kc-form {
+    .card-pf:has(.op-login-brand) #kc-content {
         padding-bottom: var(--op-login-padding);
     }
 
     .op-login-brand {
-        position: static;
-        grid-area: 1 / 1;
-        border-radius: 19px 19px 0 0;
-    }
-
-    .op-login-brand h2 {
-        margin-bottom: 8px;
-        font-size: clamp(29px, 7vw, 40px);
-    }
-
-    #kc-content .op-login-summary {
-        font-size: 14px;
-    }
-
-    .op-login-brand :is(.op-login-mark, .op-login-pulse) {
-        display: none;
+        position: absolute;
+        inset: 0 50% 0 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: flex-start;
+        min-width: 0;
+        padding: var(--op-login-padding);
+        border-radius: 23px 0 0 23px;
+        background: radial-gradient(ellipse at bottom right, #184952, transparent 85%), #0d1829;
+        color: #f1f7ff;
     }
 
     .op-login-home {
-        top: -58px;
-        font-size: 13px;
+        position: absolute;
+        top: -74px;
+        inset-inline-end: 0;
+        margin-top: 0;
     }
 }

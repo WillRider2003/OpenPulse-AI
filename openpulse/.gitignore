@@ -2,3 +2,7 @@
 asterisk/conf/generado/
 
 caddy/caddy_root_ca.crt
+.openpulse-respaldo-ip-*/
+.openpulse-cambio-ip.json
+/.env.chat
+/.env.admin

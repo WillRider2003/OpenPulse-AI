@@ -19,6 +19,7 @@ class Conversacion(BaseModel):
     fijada: bool = False
     mensajes: list[Mensaje] = Field(default_factory=list, max_length=32)
     proveedor: str = Field(default="", max_length=100)
+    relacionadas: list[str] = Field(default_factory=list, max_length=3)
 
     @field_validator("titulo")
     @classmethod
@@ -26,6 +27,13 @@ class Conversacion(BaseModel):
         if not titulo.strip():
             raise ValueError("Escribe un título")
         return titulo.strip()
+
+    @field_validator("relacionadas")
+    @classmethod
+    def validar_preguntas(cls, preguntas):
+        if any(not 1 <= len(pregunta.strip()) <= 180 for pregunta in preguntas):
+            raise ValueError("Cada pregunta relacionada admite hasta 180 caracteres.")
+        return preguntas
 
 
 def _db():

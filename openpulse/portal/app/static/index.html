@@ -6,7 +6,7 @@
   <title>OpenPulse AI · Portal</title>
   <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
   <script src="/static/theme.js"></script>
-  <link rel="stylesheet" href="/static/app.css?v=20261130-grab">
+  <link rel="stylesheet" href="/static/app.css?v=20261130-presencia">
 </head>
 <body>
 <a class="skip-link" href="#workspace">Saltar al contenido</a>
@@ -34,6 +34,7 @@
     <nav class="nav" aria-label="Administración">
       <a href="#operacion" data-p="operacion"><svg class="i" data-i="chart"></svg>Operación y SLA</a>
       <a href="#cuenta" data-p="cuenta"><svg class="i" data-i="shield"></svg>Mi cuenta</a>
+      <a href="#admin" data-p="admin" class="hidden"><svg class="i" data-i="shield"></svg>Panel de administración</a>
     </nav>
     <div class="side-foot">
       <a href="/" class="side-about"><svg class="i" data-i="globe"></svg>Acerca de OpenPulse</a>
@@ -111,7 +112,7 @@
         </div>
         <div class="grid g-7-5" style="margin-top:16px">
           <div class="card">
-            <div class="card-h"><div class="ico g"><svg class="i" data-i="users"></svg></div><div><h3>Equipo OpenPulse AI</h3><p>Directorio de extensiones</p></div><div class="sp"></div><a class="link" href="#telefonia">Ver directorio</a></div>
+            <div class="card-h team-head"><div class="ico g"><svg class="i" data-i="users"></svg></div><div><h3>Equipo OpenPulse AI</h3><p id="teamPresenceStamp">Consultando presencia…</p></div><div class="sp"></div><a class="link" href="#telefonia">Ver directorio</a><button class="btn sm" id="refreshTeamPresence" type="button" aria-label="Actualizar presencia" title="Actualizar presencia"><svg class="i" data-i="refresh"></svg></button></div>
             <div id="dirResumen"></div>
           </div>
           <div class="card">
@@ -230,7 +231,7 @@
         </div>
 
         <div class="card" style="margin-top:16px">
-          <div class="card-h"><div class="ico g"><svg class="i" data-i="users"></svg></div><div><h3>Equipo · presencia en vivo</h3><p id="presHora">Estados de Nextcloud</p></div><div class="sp"></div><button class="btn sm" id="presRefrescar" title="Actualizar"><svg class="i" data-i="refresh"></svg></button></div>
+          <div class="card-h"><div class="ico g"><svg class="i" data-i="users"></svg></div><div><h3>Equipo · presencia en vivo</h3><p id="presHora">Portal y Nextcloud</p></div><div class="sp"></div><button class="btn sm" id="presRefrescar" title="Actualizar"><svg class="i" data-i="refresh"></svg></button></div>
           <div id="presencia"><div class="row crumbs">Cargando…</div></div>
         </div>
         <p class="note" style="margin-top:16px">La presencia es automática: al entrar a una llamada de Talk tu estado pasa a <b>En una llamada</b>. Puedes fijar <b>No molestar</b> o un mensaje desde tu avatar en Nextcloud. Las videollamadas se abren por <b>HTTPS</b> (el navegador solo permite la cámara en conexiones seguras) y atraviesan NAT gracias a <b>coturn</b> (TURN/STUN :3478).</p>
@@ -271,7 +272,7 @@
           <div class="card chat">
           <header class="chat-header">
             <div class="ico o"><svg class="i" data-i="spark"></svg></div>
-            <div class="who"><h2 id="chatTitle">Nueva conversación</h2><span id="chatProvider">IA local por defecto</span></div>
+            <div class="who"><h2 id="chatTitle">Nueva conversación</h2><span id="chatProvider">Guía de OpenPulse e IA local</span></div>
             <div class="chat-actions" id="chatActions" hidden>
               <button class="btn sm" id="chatRename" type="button" aria-label="Renombrar conversación" title="Renombrar"><svg class="i" data-i="edit"></svg></button>
               <button class="btn sm" id="chatPin" type="button" aria-label="Fijar conversación" title="Fijar" aria-pressed="false"><svg class="i" data-i="pin"></svg></button>
@@ -285,19 +286,26 @@
               <p>Pregunta sobre OpenPulse o prepara un borrador para tu equipo.</p>
             </div>
           </div>
-          <div class="chips" id="chips">
+          <p class="chat-faq-title" id="chatFaqTitle">Preguntas frecuentes</p>
+          <div class="chips" id="chips" aria-labelledby="chatFaqTitle">
             <button class="chip">¿Cómo llamo desde el navegador?</button>
-            <button class="chip">Ayúdame a redactar un correo de seguimiento</button>
             <button class="chip">¿Cómo reviso y publico un acta?</button>
           </div>
-          <form class="composer" id="chatForm">
+          <fieldset class="chat-mode" id="chatMode" aria-describedby="chatModeNotice">
+            <legend>Modo de respuesta</legend>
+            <div class="chat-mode-options">
+              <label class="chat-mode-option"><input type="radio" name="modoAsistente" id="chatLocal" value="local" checked><span>IA local</span></label>
+              <label class="chat-mode-option" id="chatExternalOption" hidden><input type="radio" name="modoAsistente" id="chatExternal" value="externo" disabled><span>IA externa</span></label>
+            </div>
+          </fieldset>
+          <p id="chatModeNotice" class="chat-notice">Las preguntas frecuentes se responden desde la guía.</p>
+          <p id="chatPolicyNotice" class="chat-notice chat-policy"></p>
+          <form class="composer" id="assistantForm">
             <textarea id="chatIn" maxlength="4000" aria-label="Mensaje al asistente" placeholder="Escribe tu mensaje…" aria-describedby="chatHint" rows="1"></textarea>
 
-            <button class="btn mint" id="chatSend"><svg class="i" data-i="send"></svg>Enviar</button>
+            <button class="btn mint" id="chatSend" type="submit"><svg class="i" data-i="send"></svg>Enviar</button>
           </form>
           <p id="chatHint" class="chat-hint">Intro para enviar · Mayús + Intro para otra línea</p>
-          <label id="chatExternalRow" class="chat-external" hidden><input type="checkbox" id="chatExternal"> Permitir proveedor externo para este envío</label>
-          <p id="chatExternalNotice" class="chat-notice" hidden></p>
           <p id="chatStatus" class="chat-notice" role="status"></p>
           </div>
         </div>
@@ -379,7 +387,7 @@
         <div class="grid g3">
           <a class="card tool" data-link="grafana" target="_blank" rel="noopener"><div class="ico g"><svg class="i" data-i="chart"></svg></div><svg class="i chev" data-i="ext"></svg><h4>Tablero SLA (Grafana)</h4><p>MOS, jitter, pérdida y disponibilidad</p></a>
           <a class="card tool" data-link="uptime" target="_blank" rel="noopener"><div class="ico b"><svg class="i" data-i="pulse"></svg></div><svg class="i chev" data-i="ext"></svg><h4>Uptime Kuma</h4><p>Disponibilidad histórica</p></a>
-          <a class="card tool" data-link="prometheus" target="_blank" rel="noopener"><div class="ico p"><svg class="i" data-i="grid"></svg></div><svg class="i chev" data-i="ext"></svg><h4>Prometheus</h4><p>Métricas y exportadores</p></a>
+          <a class="card tool" data-link="prometheus" target="_blank" rel="noopener"><div class="ico p"><svg class="i" data-i="grid"></svg></div><svg class="i chev" data-i="ext"></svg><h4>Prometheus</h4><p>Métricas de la plataforma (JSON)</p></a>
         </div>
         <div class="card" style="margin-top:16px">
           <div class="card-h service-header"><div class="ico g"><svg class="i" data-i="pulse"></svg></div><div><h3>Servicios</h3><p id="estadoHora" aria-live="polite">—</p></div><div class="service-actions"><button class="btn sm" data-refresh><svg class="i" data-i="refresh"></svg>Actualizar</button><button class="btn sm" id="exportServices" type="button" disabled><svg class="i" data-i="down"></svg>Descargar CSV</button></div></div>
@@ -412,6 +420,69 @@
         </div>
         <div class="grid g4 security-overview" id="slaSeg" aria-live="polite"></div>
       </section>
+
+      <section data-page="admin" class="hidden" aria-labelledby="adminTitle">
+        <h1 class="page" id="adminTitle">Panel de administración</h1>
+        <p class="lead">Gestiona cuentas, seguridad de las sesiones y actividad de OpenPulse.</p>
+        <nav class="tabs admin-tabs" aria-label="Panel de administración">
+          <button type="button" class="on" data-admin-tab="resumen" aria-pressed="true"><svg class="i" data-i="grid"></svg>Vista general</button>
+          <button type="button" data-admin-tab="usuarios" aria-pressed="false"><svg class="i" data-i="users"></svg>Usuarios</button>
+          <button type="button" data-admin-tab="configuracion" aria-pressed="false"><svg class="i" data-i="shield"></svg>Configuración</button>
+          <button type="button" data-admin-tab="auditoria" aria-pressed="false"><svg class="i" data-i="file"></svg>Auditoría</button>
+        </nav>
+        <p id="adminStatus" class="admin-status" role="status"></p>
+
+        <div data-admin-panel="resumen">
+          <div class="grid g4 admin-kpis" aria-label="Indicadores de administración">
+            <article class="card card-b"><span>Sesiones del portal</span><strong id="adminSessions">—</strong></article>
+            <article class="card card-b"><span>Eventos de hoy (UTC)</span><strong id="adminEvents">—</strong></article>
+            <article class="card card-b"><span>Servicios disponibles</span><strong id="adminServicesCount">—</strong></article>
+            <article class="card card-b"><span>Tiempo máximo de sesión</span><strong id="adminTimeout">—</strong></article>
+          </div>
+          <article class="card admin-card">
+            <div class="card-h"><div><h2>Estado de los servicios</h2><p>Comprobaciones de conectividad y respuesta.</p></div><button class="btn sm" id="adminRefresh" type="button">Actualizar</button></div>
+            <div id="adminServices" class="admin-services"></div>
+          </article>
+        </div>
+
+        <article class="card admin-card hidden" data-admin-panel="usuarios">
+          <div class="card-h"><div><h2>Directorio de usuarios</h2><p>Una suspensión impide el acceso con la cuenta de Keycloak y revoca su sesión del portal.</p></div></div>
+          <form id="adminUserFilter" class="admin-filters card-b">
+            <label>Usuario o nombre <input class="in" id="adminUserSearch" type="search" maxlength="100" placeholder="Buscar cuenta"></label>
+            <button class="btn" type="submit">Buscar</button>
+          </form>
+          <div class="admin-table" role="region" tabindex="0" aria-label="Usuarios de OpenPulse">
+            <table class="t"><thead><tr><th>Usuario</th><th>Nombre</th><th>Estado</th><th>Acción</th></tr></thead><tbody id="adminUsers"></tbody></table>
+          </div>
+          <div class="admin-pages"><button class="btn sm" id="adminUserPrev" type="button">Anterior</button><span id="adminUserPage"></span><button class="btn sm" id="adminUserNext" type="button">Siguiente</button></div>
+        </article>
+
+        <article class="card admin-card hidden" data-admin-panel="configuracion">
+          <div class="card-h"><div><h2>Acceso y asistentes</h2><p>Los cambios se aplican en el servidor.</p></div></div>
+          <form id="adminPolicy" class="card-b admin-policy">
+            <label class="admin-policy-field"><span><b>Tiempo máximo de sesión</b><small>De 5 a 480 minutos desde el inicio. Reducirlo también acorta las sesiones abiertas.</small></span><input class="in" id="adminMinutes" type="number" min="5" max="480" step="1" required aria-label="Tiempo máximo de sesión en minutos"></label>
+            <label class="admin-policy-field"><span><b>IA local</b><small>Controla Ollama en el asistente y el procesamiento de actas.</small></span><input id="adminLocalAi" type="checkbox"></label>
+            <label class="admin-policy-field"><span><b>IA externa</b><small>Permite usar los proveedores configurados, como Gemini. La guía sigue disponible.</small></span><input id="adminExternalAi" type="checkbox"></label>
+            <button class="btn mint" type="submit">Guardar configuración</button>
+          </form>
+        </article>
+
+        <article class="card admin-card hidden" data-admin-panel="auditoria">
+          <div class="card-h"><div><h2>Registro de auditoría</h2><p>Actividad, accesos y cambios de estado. Retención máxima de seis meses.</p></div></div>
+          <form id="adminLogFilter" class="admin-filters card-b">
+            <label>Desde (UTC) <input class="in" id="adminLogFrom" type="date" required></label>
+            <label>Hasta (UTC) <input class="in" id="adminLogTo" type="date" required></label>
+            <label>Categoría <select class="in" id="adminLogCategory"><option value="">Todas</option><option>Acceso</option><option>Usuarios</option><option>Configuración</option><option>IA</option><option>Servicios</option><option>Portal</option></select></label>
+            <label>Buscar <input class="in" id="adminLogSearch" type="search" maxlength="100" placeholder="Usuario o evento"></label>
+            <button class="btn" type="submit">Filtrar</button>
+            <button class="btn" id="adminExport" type="button"><svg class="i" data-i="down"></svg>Descargar CSV</button>
+          </form>
+          <div class="admin-table" role="region" tabindex="0" aria-label="Auditoría de OpenPulse">
+            <table class="t"><thead><tr><th>Fecha UTC</th><th>Categoría</th><th>Evento</th><th>Actor</th><th>Resultado</th><th>Detalle</th></tr></thead><tbody id="adminLogs"></tbody></table>
+          </div>
+          <div class="admin-pages"><button class="btn sm" id="adminLogPrev" type="button">Anterior</button><span id="adminLogPage"></span><button class="btn sm" id="adminLogNext" type="button">Siguiente</button></div>
+        </article>
+      </section>
     </main>
 
     <dialog class="portal-dialog" id="keypadDialog" aria-labelledby="keypadTitle">
@@ -441,6 +512,7 @@
   </div>
 </div>
 <script src="/static/vendor/jssip-3.10.1.min.js"></script>
-<script src="/static/app.js?v=20261130-grab"></script>
+<script src="/static/admin.js?v=20261130-presencia"></script>
+<script src="/static/app.js?v=20261130-ayuda-por-rol"></script>
 </body>
 </html>

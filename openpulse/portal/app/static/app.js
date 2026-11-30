@@ -36,7 +36,8 @@ const ICONOS = {
   mail: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
 };
 const PALETA = [["#e6f7f0", "#0f8a5f"], ["#e8f0fe", "#2563eb"], ["#f1ecfe", "#7c3aed"], ["#fff3e6", "#d97706"], ["#fdecef", "#be123c"]];
-const PAGINAS = { resumen: "Resumen", telefonia: "Telefonía", "chat-video": "Chat y video", nube: "Nube privada", asistente: "Asistente IA", operacion: "Operación y SLA", actas: "Actas de reunión", cuenta: "Mi cuenta" };
+const PAGINAS = { resumen: "Resumen", telefonia: "Telefonía", "chat-video": "Chat y video", nube: "Nube privada", asistente: "Asistente IA", operacion: "Operación y SLA", actas: "Actas de reunión", cuenta: "Mi cuenta", admin: "Panel de administración" };
+const ADMIN_SECCIONES = {admin:"resumen", "admin-resumen":"resumen", "admin-usuarios":"usuarios", "admin-configuracion":"configuracion", "admin-auditoria":"auditoria"};
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -51,7 +52,8 @@ function pintarIconos(raiz = document) {
 async function errorApi(r) {
   try {
     const datos = await r.json();
-    return datos.error || datos.detail?.[0]?.msg || `Error HTTP ${r.status}`;
+    const detalle = typeof datos.detail === "string" ? datos.detail : datos.detail?.[0]?.msg;
+    return datos.error || detalle || `Error HTTP ${r.status}`;
   } catch (_) { return `Error HTTP ${r.status}`; }
 }
 
@@ -67,6 +69,8 @@ async function api(ruta, opciones = {}) {
 const S = { yo: null, cfg: null, acta: null, presencia: {}, estado: null };
 
 const avisoSesion = "openpulse-cierre-sesion";
+let alarmaSesion;
+let verificandoSesion = false;
 function ocultarPortal() {
   document.documentElement.classList.add("sesion-oculta");
 }
@@ -74,6 +78,31 @@ function ocultarPortal() {
 function salirDelPortal() {
   ocultarPortal();
   location.replace("/");
+}
+
+function programarVencimiento(datos) {
+  clearTimeout(alarmaSesion);
+  if (datos.vence) {
+    alarmaSesion = setTimeout(comprobarSesion, Math.max((datos.vence - datos.ahora) * 1000 + 250, 250));
+  }
+}
+
+async function comprobarSesion() {
+  if (!S.yo?.requiere_login || verificandoSesion) return;
+  verificandoSesion = true;
+  try {
+    const respuesta = await fetch("/api/yo", {cache:"no-store", credentials:"same-origin"});
+    if (!respuesta.ok) return;
+    const datos = await respuesta.json();
+    if (!datos.autenticado || datos.csrf !== S.yo.csrf) {
+      ocultarPortal();
+      location.replace("/login?error=session");
+      return;
+    }
+    programarVencimiento(datos);
+    aplicarPolitica(await api("/api/politica"));
+  } catch (_) { /* La siguiente revisión vuelve a intentar la comprobación. */ }
+  finally { verificandoSesion = false; }
 }
 
 window.addEventListener("pagehide", () => { if (S.yo?.requiere_login) ocultarPortal(); });
@@ -121,7 +150,8 @@ function menuAbierto(abierto) {
 
 function ir() {
   const p = location.hash.slice(1) || "resumen";
-  const pagina = Object.hasOwn(PAGINAS, p) ? p : "resumen";
+  const esAdmin = Object.hasOwn(ADMIN_SECCIONES, p);
+  const pagina = esAdmin ? (S.yo?.administrador ? "admin" : "resumen") : (Object.hasOwn(PAGINAS, p) ? p : "resumen");
   if (!S.cfg) return;
   const vista = pagina === "actas" ? "asistente" : pagina;
   $$("[data-page]").forEach((s) => s.classList.toggle("hidden", s.dataset.page !== vista));
@@ -135,8 +165,9 @@ function ir() {
   menuAbierto(false);
   if (pagina === "operacion" || pagina === "resumen") cargarEstado();
   if (pagina === "operacion") cargarMonitoreo();
+  if (pagina === "admin") seleccionarAdmin(ADMIN_SECCIONES[p]);
   if (pagina === "telefonia") { cargarLlamadas(); cargarGrabaciones(); }
-  if (pagina === "resumen" || pagina === "telefonia" || pagina === "chat-video") cargarPresencia();
+  if (pagina === "resumen" || pagina === "telefonia" || pagina === "chat-video") sincronizarPresencia();
   if (pagina === "chat-video") { cargarReunionesHoy(); cargarSalas(); }
   if (pagina === "nube" && !$("#nubeFrame").getAttribute("src")) $("#nubeFrame").src = S.cfg.enlaces.archivos;
   window.scrollTo(0, 0);
@@ -171,6 +202,13 @@ async function iniciar() {
     return;
   }
   try { S.cfg = await api("/api/config"); } catch (e) { mostrarGate(e.message); return; }
+  $(".nav a[data-p='admin']").classList.toggle("hidden", !S.yo.administrador);
+  iniciarAdmin();
+  if (S.yo.requiere_login) {
+    programarVencimiento(S.yo);
+    setInterval(comprobarSesion, 15000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) comprobarSesion(); });
+  }
   const u = S.yo.usuario;
 
   $("#userBox").innerHTML = `
@@ -251,7 +289,7 @@ async function iniciar() {
   $("#exportServices").onclick = exportarServicios;
   iniciarChat();
   iniciarActas();
-  $$(".tabs button").forEach((b) => { b.onclick = () => { location.hash = b.dataset.tab === "actas" ? "#actas" : "#asistente"; }; });
+  $$(".tabs button[data-tab]").forEach((b) => { b.onclick = () => { location.hash = b.dataset.tab === "actas" ? "#actas" : "#asistente"; }; });
   window.addEventListener("hashchange", ir);
   ir();
   setInterval(() => {
@@ -311,10 +349,8 @@ function pintarDirectorio() {
   const mia = miExtension();
   const filas = S.cfg.equipo.map((p, i) => {
     const [bg, fg] = PALETA[i % PALETA.length];
-    const e = S.presencia[p.nc];
-    const [txt, color] = e ? (ESTADOS[e.en_llamada ? "llamada" : e.estado] || ESTADOS.offline) : ["", "#9ca3af"];
-    return `<div class="row"><div class="av" style="background:${bg};color:${fg};position:relative">${esc(iniciales(p.nombre))}<span class="pres-dot" data-pres-dot="${esc(p.nc)}" style="background:${color}" title="${esc(txt || "Sin datos")}"></span></div>
-      <div class="who"><b>${esc(p.nombre)}${p.ext === mia ? '<span class="me">TÚ</span>' : ""}</b><span>${esc(p.rol)}${txt ? ` · <span class="pres-inline" data-pres-txt="${esc(p.nc)}" style="color:${color}">${esc(txt)}</span>` : `<span class="pres-inline" data-pres-txt="${esc(p.nc)}"></span>`}</span></div>
+    return `<div class="row"><div class="av" style="background:${bg};color:${fg};position:relative">${esc(iniciales(p.nombre))}<span class="pres-dot" data-pres-dot="${esc(p.nc)}" style="background:var(--muted)" aria-hidden="true"></span></div>
+      <div class="who"><b>${esc(p.nombre)}${p.ext === mia ? '<span class="me">TÚ</span>' : ""}</b><span>${esc(p.rol)} · <span class="pres-inline" data-pres-txt="${esc(p.nc)}">Consultando…</span></span></div>
       <span class="ext">${esc(p.ext)}</span>
       <button class="btn sm" data-llamar="${esc(p.ext)}" ${p.ext === mia ? 'style="visibility:hidden"' : ""}>${icon("phone")}Llamar</button></div>`;
   }).join("");
@@ -323,7 +359,7 @@ function pintarDirectorio() {
 }
 
 function tab(nombre) {
-  $$(".tabs button").forEach((b) => {
+  $$(".tabs button[data-tab]").forEach((b) => {
     b.classList.toggle("on", b.dataset.tab === nombre);
     b.setAttribute("aria-pressed", String(b.dataset.tab === nombre));
   });
@@ -457,7 +493,10 @@ async function cargarMonitoreo() {
 function formato(t) {
   return String(t).split("```").map((parte, indice) => indice % 2
     ? `<pre><code>${esc(parte.replace(/^[\w+-]{0,24}\n/, ""))}</code></pre>`
-    : esc(parte).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>"))
+    : esc(parte).replace(/\[([^\]\n]+)\]\(#([a-z-]+)\)/g, (marca, etiqueta, pagina) => {
+      const permitido = Object.hasOwn(ADMIN_SECCIONES, pagina) ? S.yo?.administrador : Object.hasOwn(PAGINAS, pagina);
+      return permitido ? `<a class="chat-guide-link" href="#${pagina}">${etiqueta}</a>` : marca;
+    }).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/`([^`]+)`/g, "<code>$1</code>"))
     .join("");
 }
 
@@ -466,7 +505,7 @@ const C = { items: [], actual: null, ocupada: false, vacio: null };
 async function iniciarChat() {
   const input = $("#chatIn");
   C.vacio = $("#chatEmpty");
-  $("#chatForm").onsubmit = (e) => { e.preventDefault(); enviarChat(); };
+  $("#assistantForm").onsubmit = (e) => { e.preventDefault(); enviarChat(); };
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); enviarChat(); }
   });
@@ -474,7 +513,14 @@ async function iniciarChat() {
     input.style.height = "auto";
     input.style.height = Math.min(input.scrollHeight, 140) + "px";
   });
-  $$("#chips .chip").forEach((boton) => { boton.onclick = () => { input.value = boton.textContent; enviarChat(); }; });
+  C.destacadas = S.cfg.preguntas_frecuentes || $$("#chips .chip").map(boton => boton.textContent);
+  $("#chips").onclick = (e) => {
+    const boton = e.target.closest(".chip");
+    if (!boton || C.ocupada) return;
+    input.value = boton.textContent;
+    enviarChat();
+  };
+  pintarPreguntas(C.destacadas);
   $("#chatClear").onclick = () => abrirConversacion(null);
   $("#chatSearch").oninput = pintarHistorial;
   $("#chatHistoryToggle").onclick = () => historialAbierto(!$(".conversation-list").classList.contains("history-open"));
@@ -497,13 +543,8 @@ async function iniciarChat() {
       estadoChat("Conversación eliminada.");
     } catch (error) { estadoChat(error.message); }
   };
-  const externos = S.cfg.proveedores_externos || [];
-  $("#chatExternalRow").hidden = !externos.length;
-  $("#chatExternal").onchange = () => {
-    const aviso = $("#chatExternalNotice");
-    aviso.hidden = !$("#chatExternal").checked;
-    aviso.textContent = `Si el servicio local falla, se enviarán los mensajes recientes a ${externos.join(", ")}. Usa información de prueba.`;
-  };
+  $("#chatMode").onchange = actualizarModoChat;
+  aplicarPolitica(S.cfg.politica);
   if (S.yo.requiere_login) {
     try { C.items = await api("/api/conversaciones"); }
     catch (error) { estadoChat(`No se pudo cargar el historial. ${error.message}`); }
@@ -511,6 +552,43 @@ async function iniciarChat() {
     $("#chatSearch").disabled = true;
   }
   pintarHistorial();
+}
+
+function pintarPreguntas(preguntas = [], relacionadas = false) {
+  const lista = $("#chips");
+  const encabezado = S.yo.administrador ? "Preguntas frecuentes de administración" : "Preguntas frecuentes";
+  $("#chatFaqTitle").textContent = relacionadas ? "Preguntas relacionadas" : encabezado;
+  $("#chatFaqTitle").classList.toggle("hidden", !preguntas.length);
+  lista.classList.toggle("hidden", !preguntas.length);
+  lista.replaceChildren(...preguntas.map((pregunta) => {
+    const boton = document.createElement("button");
+    boton.type = "button";
+    boton.className = "chip";
+    boton.textContent = pregunta;
+    return boton;
+  }));
+}
+
+function aplicarPolitica(politica) {
+  S.cfg.politica = politica || {ia_local:true, ia_externa:true};
+  const {ia_local, ia_externa} = S.cfg.politica;
+  const disponible = S.yo.requiere_login && Boolean(S.cfg.proveedores_externos?.length);
+  $("#chatExternalOption").hidden = !disponible;
+  $("#chatExternal").disabled = !disponible || !ia_externa;
+  if ($("#chatExternal").disabled) $("#chatLocal").checked = true;
+  $("#chatPolicyNotice").textContent = [
+    !ia_local && "IA local deshabilitada por el administrador.",
+    !ia_externa && "IA externa deshabilitada por el administrador.",
+  ].filter(Boolean).join(" ");
+  $("#genBtn").disabled = !ia_local;
+  actualizarModoChat();
+}
+
+function actualizarModoChat() {
+  const externos = S.cfg.proveedores_externos || [];
+  $("#chatModeNotice").textContent = $("#chatExternal").checked
+    ? `Para preguntas fuera de la guía, solo se envía el mensaje actual a ${externos.join(", ")}. La selección vale para un envío.`
+    : "Las preguntas frecuentes se responden desde la guía.";
 }
 
 function historialAbierto(abierto) {
@@ -553,7 +631,7 @@ function pintarHistorial() {
 
 function cabeceraChat() {
   $("#chatTitle").textContent = C.actual?.titulo || "Nueva conversación";
-  $("#chatProvider").textContent = C.actual?.proveedor || "IA local por defecto";
+  $("#chatProvider").textContent = C.actual?.proveedor || "Guía de OpenPulse e IA local";
   $("#chatActions").hidden = !C.actual || !S.yo.requiere_login;
   $("#chatPin").setAttribute("aria-pressed", String(Boolean(C.actual?.fijada)));
   $("#chatPin").setAttribute("aria-label", C.actual?.fijada ? "Desfijar conversación" : "Fijar conversación");
@@ -566,7 +644,8 @@ function abrirConversacion(item) {
   mensajes.replaceChildren();
   if (item?.mensajes.length) item.mensajes.forEach((m) => burbuja(m.role, m.content));
   else mensajes.append(C.vacio);
-  $("#chips").classList.toggle("hidden", Boolean(item?.mensajes.length));
+  if (item?.mensajes.length) pintarPreguntas(item.relacionadas, true);
+  else pintarPreguntas(C.destacadas);
   estadoChat("");
   cabeceraChat();
   pintarHistorial();
@@ -584,7 +663,8 @@ function burbuja(rol, texto) {
 function bloquearChat(ocupada) {
   C.ocupada = ocupada;
   ["chatClear", "chatSend", "chatRename", "chatPin", "chatDelete"].forEach((id) => { $(`#${id}`).disabled = ocupada; });
-  $("#chatForm").setAttribute("aria-busy", String(ocupada));
+  $("#chatMode").disabled = ocupada;
+  $("#assistantForm").setAttribute("aria-busy", String(ocupada));
   pintarHistorial();
 }
 
@@ -597,13 +677,13 @@ function idChat() {
 }
 
 async function guardarChat(item, seleccionar = true) {
-  const { id, titulo, fijada, mensajes, proveedor } = item;
+  const { id, titulo, fijada, mensajes, proveedor, relacionadas = [] } = item;
   if (S.yo.requiere_login) {
     try {
       await api(`/api/conversaciones/${id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ titulo, fijada, mensajes, proveedor }),
+        body: JSON.stringify({ titulo, fijada, mensajes, proveedor, relacionadas }),
       });
     } catch (error) {
       estadoChat(`No se guardó el historial. ${error.message}`);
@@ -623,24 +703,25 @@ async function enviarChat() {
   if (texto.length > 4000) { estadoChat("El mensaje admite hasta 4000 caracteres."); return; }
   const actual = C.actual || { id: idChat(), titulo: texto.slice(0, 75), fijada: false, mensajes: [], proveedor: "" };
   const mensajes = [...actual.mensajes, { role: "user", content: texto }].slice(-16);
-  const externo = $("#chatExternal").checked;
-  $("#chatExternal").checked = false;
-  $("#chatExternalNotice").hidden = true;
+  const modo = $("#chatExternal").checked ? "externo" : "local";
+  $("#chatLocal").checked = true;
+  actualizarModoChat();
   input.value = "";
   input.style.height = "auto";
   C.vacio.remove();
-  $("#chips").classList.add("hidden");
+  pintarPreguntas();
   bloquearChat(true);
   const pregunta = burbuja("user", texto);
   const respuesta = burbuja("assistant", "");
   respuesta.classList.add("typing");
-  estadoChat("Generando respuesta…");
+  estadoChat("Consultando al asistente…");
   let contenido = "", proveedor = "", terminado = false;
+  let relacionadas = [];
   try {
     const r = await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
-      body: JSON.stringify({ mensajes, permitir_externo: externo }),
+      body: JSON.stringify({ mensajes, modo }),
     });
     if (r.status === 401) { mostrarGate("Tu sesión expiró."); return; }
     if (!r.ok || !r.body) throw new Error(await errorApi(r));
@@ -655,7 +736,9 @@ async function enviarChat() {
         $("#msgs").scrollTop = $("#msgs").scrollHeight;
       } else if (evento.tipo === "proveedor") {
         proveedor = evento.nombre;
-        $("#chatProvider").textContent = `${proveedor}${evento.externo ? " · Externo" : " · Local"}`;
+        $("#chatProvider").textContent = proveedor;
+      } else if (evento.tipo === "relacionadas" && Array.isArray(evento.preguntas)) {
+        relacionadas = evento.preguntas.filter(pregunta => typeof pregunta === "string").slice(0, 3);
       } else if (evento.tipo === "error") {
         throw new Error(evento.mensaje);
       } else if (evento.tipo === "fin") terminado = true;
@@ -674,14 +757,17 @@ async function enviarChat() {
     if (!terminado || !contenido.trim()) throw new Error("La respuesta no se completó.");
     const historial = [...actual.mensajes, { role: "user", content: texto }, { role: "assistant", content: contenido.trim().slice(0, 4000) }];
     estadoChat("Respuesta completada.");
-    await guardarChat({ ...actual, mensajes: historial.slice(-32), proveedor });
+    await guardarChat({ ...actual, mensajes: historial.slice(-32), proveedor, relacionadas });
+    pintarPreguntas(relacionadas, true);
   } catch (error) {
     estadoChat(error.message);
     respuesta.remove();
     pregunta.remove();
     if (!C.actual?.mensajes.length) {
       $("#msgs").append(C.vacio);
-      $("#chips").classList.remove("hidden");
+      pintarPreguntas(C.destacadas);
+    } else {
+      pintarPreguntas(C.actual.relacionadas, true);
     }
     cabeceraChat();
     if (!input.value) input.value = texto;
@@ -928,9 +1014,30 @@ function reiniciarActa() {
 
 /* ------------------------------------------------------------------ Talk: salas y presencia */
 const ESTADOS = {
-  online: ["En línea", "#16a34a"], away: ["Ausente", "#d97706"], dnd: ["No molestar", "#dc2626"],
-  busy: ["Ocupado", "#7c3aed"], offline: ["Desconectado", "#9ca3af"], invisible: ["Desconectado", "#9ca3af"], llamada: ["En una llamada", "#7c3aed"],
+  online: ["En línea", "var(--ok)"], away: ["Ausente", "var(--warn)"], dnd: ["No molestar", "var(--bad)"],
+  busy: ["Ocupado", "var(--accent)"], offline: ["Desconectado", "var(--muted)"], llamada: ["En una llamada", "var(--accent)"],
+  desconocido: ["Sin datos de presencia", "var(--muted)"],
 };
+
+function estadoPresencia(persona) {
+  const estado = S.presencia[persona];
+  const [etiqueta, color] = ESTADOS[estado?.en_llamada ? "llamada" : estado?.estado] || ESTADOS.desconocido;
+  if (estado?.portal && estado.nextcloud) return [etiqueta, color, "Portal y Nextcloud"];
+  if (estado?.portal) return [etiqueta, color, "Portal"];
+  return [etiqueta, color, estado?.nextcloud ? "Nextcloud" : ""];
+}
+
+function actualizarDirectorio() {
+  $$('[data-pres-txt]').forEach((elemento) => {
+    const [etiqueta, color, origen] = estadoPresencia(elemento.dataset.presTxt);
+    elemento.textContent = etiqueta;
+    elemento.style.color = color;
+    elemento.title = origen || etiqueta;
+  });
+  $$('[data-pres-dot]').forEach((elemento) => {
+    elemento.style.background = estadoPresencia(elemento.dataset.presDot)[1];
+  });
+}
 
 function invitacionTexto(nombre, url) {
   return `Hola, te invito a la videollamada «${nombre}» de OpenPulse AI (Estudio Contable Andes).\nIngresa desde tu navegador sin necesidad de cuenta:\n${url}`;
@@ -1022,10 +1129,11 @@ function iniciarTalk() {
     cargarReunionesHoy();
   };
   $("#reunionesRefrescar").onclick = cargarReunionesHoy;
-  $("#presRefrescar").onclick = cargarPresencia;
-  setInterval(() => {
-    if (!document.hidden && ["", "#resumen", "#telefonia", "#chat-video"].includes(location.hash)) cargarPresencia();
-  }, 30000);
+  $("#presRefrescar").onclick = sincronizarPresencia;
+  $("#refreshTeamPresence").onclick = sincronizarPresencia;
+  setInterval(sincronizarPresencia, 15000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) sincronizarPresencia(); });
+  anunciarPresencia();
 }
 
 async function cargarReunionesHoy() {
@@ -1052,29 +1160,53 @@ async function cargarReunionesHoy() {
     </div>`).join("");
 }
 
+function anunciarPresencia() {
+  if (!S.yo?.csrf || document.hidden) return Promise.resolve();
+  return api("/api/presencia/latido", {
+    method:"POST", headers:{"Content-Type":"application/json", "X-CSRF-Token":S.yo.csrf},
+    body: JSON.stringify({llamada: Boolean(T.t0)}),
+  }).catch(() => {});
+}
+
+let presenciaEnCurso = false;
+async function sincronizarPresencia() {
+  if (document.hidden || presenciaEnCurso) return;
+  presenciaEnCurso = true;
+  try {
+    await anunciarPresencia();
+    if (["", "#resumen", "#telefonia", "#chat-video"].includes(location.hash)) await cargarPresencia();
+  } finally { presenciaEnCurso = false; }
+}
+
 async function cargarPresencia() {
   let d;
   try { d = await api("/api/presencia"); } catch (e) {
+    S.presencia = {};
+    actualizarDirectorio();
+    $("#teamPresenceStamp").textContent = "Presencia no disponible";
+    $("#presHora").textContent = "Presencia no disponible";
     $("#presencia").innerHTML = `<div class="row crumbs">No se pudo leer la presencia: ${esc(e.message)}</div>`;
     return;
   }
   S.presencia = d.presencia || {};
-  pintarDirectorio();
+  actualizarDirectorio();
   const mia = miExtension();
   $("#presencia").innerHTML = S.cfg.equipo.map((p, i) => {
-    const e = S.presencia[p.nc] || { estado: "offline" };
-    const [txt, color] = ESTADOS[e.en_llamada ? "llamada" : e.estado] || ESTADOS.offline;
+    const e = S.presencia[p.nc] || {};
+    const [txt, color, origen] = estadoPresencia(p.nc);
     const [bg, fg] = PALETA[i % PALETA.length];
     const msg = [e.icono, e.mensaje].filter(Boolean).join(" ");
     const yo = p.ext === mia;
     return `<div class="row">
       <div class="av" style="background:${bg};color:${fg};position:relative">${esc(iniciales(p.nombre))}<span class="pres-dot" style="background:${color}"></span></div>
-      <div class="who"><b>${esc(p.nombre)}${yo ? '<span class="me">TÚ</span>' : ""}</b><span style="color:${color};font-weight:600">${esc(txt)}</span>${msg ? `<span> · ${esc(msg)}</span>` : ""}</div>
+      <div class="who"><b>${esc(p.nombre)}${yo ? '<span class="me">TÚ</span>' : ""}</b><span style="color:${color};font-weight:600">${esc(txt)}</span>${origen ? `<span> · ${esc(origen)}</span>` : ""}${msg ? `<span> · ${esc(msg)}</span>` : ""}</div>
       ${yo ? "" : `<button class="btn sm" type="button" data-chat-con="${esc(p.nc)}">${icon("msg")}Chat</button>
       <button class="btn sm" data-llamar="${esc(p.ext)}">${icon("phone")}Llamar</button>`}
     </div>`;
   }).join("");
-  $("#presHora").textContent = `Estados de Nextcloud · actualizado ${d.hora}`;
+  const activos = Object.values(S.presencia).filter(persona => persona.portal || persona.nextcloud).length;
+  $("#teamPresenceStamp").textContent = `${activos} con actividad · actualizado ${d.hora}`;
+  $("#presHora").textContent = `${d.nextcloud_disponible ? "Portal y Nextcloud" : "Portal · Nextcloud sin respuesta"} · actualizado ${d.hora}`;
 }
 
 /* ------------------------------------------------------------------ telefono del portal (WebRTC + JsSIP) */
@@ -1175,7 +1307,7 @@ function nuevaSesion(s) {
   if (s.connection) conectarAudio(s.connection);
   s.on("peerconnection", (e) => conectarAudio(e.peerconnection));
   s.on("progress", () => { if (!entrante) barra("timbrando"); });
-  s.on("accepted", () => { if (T.sesion === s) { tono(false); T.t0 = Date.now(); barra("en_llamada"); } });
+  s.on("accepted", () => { if (T.sesion === s) { tono(false); T.t0 = Date.now(); barra("en_llamada"); anunciarPresencia(); } });
   s.on("ended", () => fin("Llamada finalizada"));
   s.on("failed", (e) => {
     const motivo = { Busy: "Ocupado", Rejected: "Rechazada", Canceled: "Cancelada", "Unavailable": "No disponible", "Not Found": "Extensión no encontrada", "User Denied Media Access": "Permiso de micrófono denegado" }[e.cause] || e.cause;
@@ -1191,6 +1323,7 @@ function fin(msg) {
   const inicio = T.t0;
   T.llamada = null;
   T.t0 = 0;
+  anunciarPresencia();
   T.sesion = null;
   clearInterval(T.timer);
   if (llamada && S.yo?.usuario?.sub) {
@@ -1397,9 +1530,8 @@ function pintarCabecera() {
   const s = CH.salas.find((x) => x.token === CH.activa);
   if (!s) return;
   const p = s.tipo === 1 ? personaDe(s.contraparte) : null;
-  const e = p ? S.presencia[p.nc] : null;
-  const [txt, color] = e ? (ESTADOS[e.en_llamada ? "llamada" : e.estado] || ESTADOS.offline) : ["", ""];
-  const sub = p ? `<span style="color:${color}">${esc(txt || p.rol)}</span>` : `<span>${s.tipo === 3 ? "Sala pública" : "Grupo"}</span>`;
+  const [txt, color] = estadoPresencia(p?.nc);
+  const sub = p ? `<span data-pres-txt="${esc(p.nc)}" style="color:${color}">${esc(txt)}</span>` : `<span>${s.tipo === 3 ? "Sala pública" : "Grupo"}</span>`;
   $("#chatCab").innerHTML = `<div class="who"><b>${esc(s.nombre)}</b>${sub}</div><div class="sp"></div>
     ${p ? `<button class="btn sm" type="button" data-llamar="${esc(p.ext)}">${icon("phone")}Llamar</button>` : ""}
     <button class="btn sm" type="button" data-resumir-sala="${esc(s.token)}" title="La IA local redacta un resumen con acuerdos a partir del chat">${icon("spark")}Resumir con IA</button>
