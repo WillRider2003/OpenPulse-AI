@@ -77,7 +77,9 @@ Para instalar o actualizar Asterisk desde macOS o Windows, sigue la [guía de Te
 CHAT_API_POOL='[{"nombre":"Ollama de respaldo","tipo":"ollama","url":"http://ollama-respaldo:11434","modelo":"qwen2.5:7b","externo":false},{"nombre":"Proveedor externo","tipo":"openai","url":"https://api.ejemplo.invalid/v1","modelo":"modelo-configurado","externo":true,"clave_env":"OPENPULSE_CHAT_KEY"}]'
 ```
 
-Configura las credenciales de chat en `.env.chat` con el nombre indicado en `clave_env` y recrea el portal. El asistente busca primero en la [guía rápida de OpenPulse](portal/app/GUIA_OPENPULSE.md) y responde las preguntas frecuentes allí mismo, sin consultar un modelo. Para las demás consultas, **IA local** usa Ollama por defecto. **IA externa** requiere una sesión de Keycloak y envía al proveedor configurado el mensaje y hasta 15 mensajes anteriores, con selección explícita para cada envío. Si falla antes de generar texto, el asistente puede probar otro proveedor del modo elegido. El audio, la transcripción y la publicación de actas usan los servicios locales.
+Configura las credenciales de chat en `.env.chat` con el nombre indicado en `clave_env` y recrea el portal. El asistente busca primero en la [guía rápida de OpenPulse](portal/app/GUIA_OPENPULSE.md). A la cuenta administradora también le muestra la ayuda de la [guía de administración](portal/app/GUIA_ADMINISTRACION.md). Las preguntas que coinciden con una guía se resuelven sin consultar un modelo.
+
+**IA local** usa Ollama y puede recibir una parte del historial como contexto. **IA externa** requiere sesión de Keycloak y una selección explícita por envío. Al proveedor externo se le envían el mensaje actual y, si corresponde, fragmentos de la guía general. El servidor bloquea patrones reconocibles de credenciales o intentos de sustituir las instrucciones. Los modelos trabajan con texto y las acciones administrativas requieren los permisos del portal. El audio, la transcripción y la publicación de actas usan los servicios locales.
 
 ## Administración del portal
 

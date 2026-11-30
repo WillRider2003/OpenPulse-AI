@@ -37,6 +37,7 @@ const ICONOS = {
 };
 const PALETA = [["#e6f7f0", "#0f8a5f"], ["#e8f0fe", "#2563eb"], ["#f1ecfe", "#7c3aed"], ["#fff3e6", "#d97706"], ["#fdecef", "#be123c"]];
 const PAGINAS = { resumen: "Resumen", telefonia: "Telefonía", "chat-video": "Chat y video", nube: "Nube privada", asistente: "Asistente IA", operacion: "Operación y SLA", actas: "Actas de reunión", cuenta: "Mi cuenta", admin: "Panel de administración" };
+const ADMIN_SECCIONES = {admin:"resumen", "admin-resumen":"resumen", "admin-usuarios":"usuarios", "admin-configuracion":"configuracion", "admin-auditoria":"auditoria"};
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -149,7 +150,8 @@ function menuAbierto(abierto) {
 
 function ir() {
   const p = location.hash.slice(1) || "resumen";
-  const pagina = Object.hasOwn(PAGINAS, p) && (p !== "admin" || S.yo?.administrador) ? p : "resumen";
+  const esAdmin = Object.hasOwn(ADMIN_SECCIONES, p);
+  const pagina = esAdmin ? (S.yo?.administrador ? "admin" : "resumen") : (Object.hasOwn(PAGINAS, p) ? p : "resumen");
   if (!S.cfg) return;
   const vista = pagina === "actas" ? "asistente" : pagina;
   $$("[data-page]").forEach((s) => s.classList.toggle("hidden", s.dataset.page !== vista));
@@ -163,7 +165,7 @@ function ir() {
   menuAbierto(false);
   if (pagina === "operacion" || pagina === "resumen") cargarEstado();
   if (pagina === "operacion") cargarMonitoreo();
-  if (pagina === "admin") seleccionarAdmin("resumen");
+  if (pagina === "admin") seleccionarAdmin(ADMIN_SECCIONES[p]);
   if (pagina === "telefonia") { cargarLlamadas(); cargarGrabaciones(); }
   if (pagina === "resumen" || pagina === "telefonia" || pagina === "chat-video") sincronizarPresencia();
   if (pagina === "chat-video") { cargarReunionesHoy(); cargarSalas(); }
@@ -491,9 +493,10 @@ async function cargarMonitoreo() {
 function formato(t) {
   return String(t).split("```").map((parte, indice) => indice % 2
     ? `<pre><code>${esc(parte.replace(/^[\w+-]{0,24}\n/, ""))}</code></pre>`
-    : esc(parte).replace(/\[([^\]\n]+)\]\(#([a-z-]+)\)/g, (marca, etiqueta, pagina) =>
-      Object.hasOwn(PAGINAS, pagina) ? `<a class="chat-guide-link" href="#${pagina}">${etiqueta}</a>` : marca
-    ).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/`([^`]+)`/g, "<code>$1</code>"))
+    : esc(parte).replace(/\[([^\]\n]+)\]\(#([a-z-]+)\)/g, (marca, etiqueta, pagina) => {
+      const permitido = Object.hasOwn(ADMIN_SECCIONES, pagina) ? S.yo?.administrador : Object.hasOwn(PAGINAS, pagina);
+      return permitido ? `<a class="chat-guide-link" href="#${pagina}">${etiqueta}</a>` : marca;
+    }).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/`([^`]+)`/g, "<code>$1</code>"))
     .join("");
 }
 
@@ -553,7 +556,8 @@ async function iniciarChat() {
 
 function pintarPreguntas(preguntas = [], relacionadas = false) {
   const lista = $("#chips");
-  $("#chatFaqTitle").textContent = relacionadas ? "Preguntas relacionadas" : "Preguntas frecuentes";
+  const encabezado = S.yo.administrador ? "Preguntas frecuentes de administración" : "Preguntas frecuentes";
+  $("#chatFaqTitle").textContent = relacionadas ? "Preguntas relacionadas" : encabezado;
   $("#chatFaqTitle").classList.toggle("hidden", !preguntas.length);
   lista.classList.toggle("hidden", !preguntas.length);
   lista.replaceChildren(...preguntas.map((pregunta) => {
@@ -583,7 +587,7 @@ function aplicarPolitica(politica) {
 function actualizarModoChat() {
   const externos = S.cfg.proveedores_externos || [];
   $("#chatModeNotice").textContent = $("#chatExternal").checked
-    ? `Para preguntas fuera de la guía, este mensaje y hasta 15 anteriores se enviarán a ${externos.join(", ")}. La selección vale para un envío.`
+    ? `Para preguntas fuera de la guía, solo se envía el mensaje actual a ${externos.join(", ")}. La selección vale para un envío.`
     : "Las preguntas frecuentes se responden desde la guía.";
 }
 

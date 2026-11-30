@@ -97,12 +97,6 @@ ENLACES = {
     "keycloak_seguridad": f"{KC_REALM_URL}/account/account-security/signing-in",
 }
 
-SISTEMA_CHAT = (
-    "Información local del Estudio Contable Andes & Asociados S.A.C.\n"
-    "Para temas tributarios, da orientación general y pide verificar la normativa vigente de SUNAT.\n"
-    "Directorio de Telefonía: " + "; ".join(f"{p['nombre']} ({p['rol']}) ext. {p['ext']}" for p in EQUIPO) + "."
-)
-
 logger = logging.getLogger(__name__)
 
 
@@ -318,7 +312,7 @@ def yo(request: Request):
 
 
 @app.get("/api/config")
-def config(_: dict = Depends(usuario_actual)):
+def config(usuario: dict = Depends(usuario_actual)):
     return {
         "host": HOST_IP,
         "sip": {"udp": f"{HOST_IP}:5070", "tls": f"{HOST_IP}:5061", "eco": "600",
@@ -328,7 +322,7 @@ def config(_: dict = Depends(usuario_actual)):
         "modelo": OLLAMA_MODEL,
         "proveedores_externos": [p.nombre for p in CHAT_POOL if p.externo],
         "politica": sesiones.politica(),
-        "preguntas_frecuentes": chat_pool.guia_asistente.destacadas(),
+        "preguntas_frecuentes": chat_pool.guia_asistente.destacadas(administrador=identidad_admin.es_admin(usuario)),
         "max_audio_mb": MAX_AUDIO_MB,
         "sala_actas": TALK_ROOM_NAME,
     }
@@ -488,11 +482,14 @@ async def chat(request: Request, consulta: chat_pool.Consulta, usuario: dict = D
 
     async def flujo():
         proveedor = ""
-        async for evento in chat_pool.responder(CHAT_POOL, consulta, SISTEMA_CHAT,
+        async for evento in chat_pool.responder(CHAT_POOL, consulta, administrador=identidad_admin.es_admin(usuario),
                                                 local=politica["ia_local"], externo=politica["ia_externa"]):
             if evento["tipo"] == "proveedor":
                 proveedor = evento["nombre"]
-            if evento["tipo"] in {"fin", "error"}:
+            if evento.get("codigo") == "seguridad":
+                await asyncio.to_thread(auditoria.registrar, "IA", "Consulta bloqueada por seguridad",
+                                        usuario.get("usuario", ""), "denegado")
+            elif evento["tipo"] in {"fin", "error"}:
                 await asyncio.to_thread(auditoria.registrar, "IA", "Respuesta del asistente",
                                         usuario.get("usuario", ""), evento["tipo"], proveedor or (consulta.modo or "local"))
             if ndjson:
@@ -567,6 +564,8 @@ def procesar_acta(audio: UploadFile | None = File(None), texto: str = Form(""),
         raise HTTPException(422, "Whisper no detecto voz en el audio")
     try:
         acta, t_llm = acta_core.generar_acta(transcripcion, OLLAMA_URL, OLLAMA_MODEL)
+    except ValueError:
+        raise HTTPException(502, "La IA local devolvió un borrador con formato inválido. Vuelve a intentarlo.") from None
     except (urllib.error.URLError, OSError) as e:
         raise HTTPException(503, f"Ollama no responde ({e}). ¿Esta encendida la IA?")
     return {

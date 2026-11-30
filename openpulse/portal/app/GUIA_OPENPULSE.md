@@ -407,19 +407,33 @@ Los nombres en negrita coinciden con los controles del portal. En el celular, to
 2. Cuando se cumple el tiempo máximo configurado por la administración, OpenPulse cierra la sesión. Abre el portal y vuelve a identificarte.
 3. Si crees que se suspendió tu cuenta, contacta al administrador.
 
-## Consultar el monitoreo y la auditoría
+## Consultar la disponibilidad de los servicios
 <!-- Vista: operacion -->
 
 ### Preguntas frecuentes
 
 - ¿Cómo veo la disponibilidad histórica?
 - ¿Qué diferencia hay entre Grafana y Uptime Kuma?
-- ¿Dónde descargo los registros de auditoría?
-- ¿Quién puede ver la auditoría?
-- ¿Cuánto tiempo se conservan los logs?
+- ¿Cómo reviso si un servicio está caído?
 
 ### Pasos
 
-1. Abre **Operación y SLA**. Usa **Tablero SLA (Grafana)** para las métricas del acuerdo de servicio y **Uptime Kuma** para el historial de disponibilidad.
-2. Si tienes una cuenta administradora, entra en **Panel de administración → Auditoría**. Elige el periodo y, si lo necesitas, la categoría o un texto de búsqueda.
-3. Pulsa **Descargar CSV**. La auditoría del portal conserva como máximo los últimos seis meses.
+1. Abre **Operación y SLA** desde el menú lateral.
+2. Usa **Tablero SLA (Grafana)** para consultar las métricas del acuerdo de servicio o **Uptime Kuma** para ver el historial de disponibilidad.
+3. En **Servicios**, pulsa **Actualizar** para consultar el estado actual.
+
+## Usar el asistente con información segura
+<!-- Vista: asistente -->
+
+### Preguntas frecuentes
+
+- ¿Qué es prompt injection?
+- ¿Qué es una inyección de instrucciones?
+- ¿Qué información puedo enviar a la IA?
+- ¿Qué mensajes se envían a Gemini?
+
+### Pasos
+
+1. Una inyección de instrucciones intenta que un modelo trate texto de una consulta, archivo o historial como reglas del sistema. Considera ese contenido como datos para la tarea.
+2. Las preguntas frecuentes se resuelven en la guía de OpenPulse. **IA local** puede usar el historial reciente para seguir el hilo. **IA externa** recibe el mensaje actual y, si corresponde, ayuda general del portal.
+3. Para pedir un borrador, usa datos de ejemplo o información cuya divulgación esté permitida. Mantén contraseñas, claves y tokens fuera del chat.

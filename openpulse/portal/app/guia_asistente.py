@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 GUIA = Path(__file__).with_name("GUIA_OPENPULSE.md")
+GUIA_ADMIN = Path(__file__).with_name("GUIA_ADMINISTRACION.md")
 VISTAS = {
     "telefonia": "Telefonía",
     "chat-video": "Chat y video",
@@ -14,6 +15,10 @@ VISTAS = {
     "operacion": "Operación y SLA",
     "cuenta": "Mi cuenta",
     "asistente": "Asistente IA",
+    "admin-resumen": "Vista general",
+    "admin-usuarios": "Usuarios",
+    "admin-configuracion": "Configuración",
+    "admin-auditoria": "Auditoría",
 }
 PALABRAS_COMUNES = frozenset("""
     a al como con cual cuales de del desde donde el en es esta estan este hago hacer hay
@@ -54,9 +59,9 @@ class Tema:
         return f"**{self.titulo}**\n\n{self.pasos}\n\n[Abrir {VISTAS[self.vista]}](#{self.vista})"
 
 
-def _cargar() -> tuple[Tema, ...]:
+def _cargar(archivo: Path, *, administracion=False) -> tuple[Tema, ...]:
     temas = []
-    for bloque in re.split(r"^## ", GUIA.read_text(encoding="utf-8"), flags=re.MULTILINE)[1:]:
+    for bloque in re.split(r"^## ", archivo.read_text(encoding="utf-8"), flags=re.MULTILINE)[1:]:
         titulo, contenido = bloque.strip().split("\n", 1)
         encabezado, pasos = contenido.split("\n### Pasos\n", 1)
         vista, preguntas = encabezado.split("\n### Preguntas frecuentes\n", 1)
@@ -65,44 +70,47 @@ def _cargar() -> tuple[Tema, ...]:
         alternativas = tuple(palabras(ejemplo) for ejemplo in ejemplos)
         if vista is None or vista[1] not in VISTAS or not alternativas or not all(alternativas) or not pasos.strip():
             raise ValueError(f"Revisa el formato de la guía en «{titulo}»")
+        if vista[1].startswith("admin-") != administracion:
+            raise ValueError(f"«{titulo}» está en la guía incorrecta")
         temas.append(Tema(titulo, vista[1], alternativas, ejemplos, pasos.strip()))
     if not temas:
         raise ValueError("La guía de OpenPulse está vacía")
     return tuple(temas)
 
 
-TEMAS = _cargar()
+TEMAS = _cargar(GUIA)
+TEMAS_ADMIN = _cargar(GUIA_ADMIN, administracion=True)
 
 
-def buscar_respuesta(texto: str) -> Tema | None:
+def buscar_respuesta(texto: str, *, temas=TEMAS) -> Tema | None:
     """Usa la respuesta directa solo cuando la consulta encaja con un único tema."""
     consulta = palabras(texto)
     if not consulta or len(consulta) > 10 or len(texto) > 350 or "\n" in texto or "?" in texto.rstrip(" ?!"):
         return None
-    coincidencias = [tema for tema in TEMAS if consulta in tema.preguntas]
+    coincidencias = [tema for tema in temas if consulta in tema.preguntas]
     if len(coincidencias) == 1:
         return coincidencias[0]
     if coincidencias or len(consulta) < 2:
         return None
 
     proximas = [
-        tema for tema in TEMAS
+        tema for tema in temas
         if any(consulta < alternativa and len(consulta) / len(alternativa) >= 2 / 3 for alternativa in tema.preguntas)
     ]
     return proximas[0] if len(proximas) == 1 else None
 
 
-def contexto(preguntas: list[str]) -> str:
+def contexto(preguntas: list[str], *, temas=TEMAS) -> str:
     """Adjunta hasta dos temas pertinentes. La pregunta más reciente tiene prioridad."""
-    temas = _relevantes(preguntas)
-    if not temas:
+    seleccion = _relevantes(preguntas, temas)
+    if not seleccion:
         return ""
     return "\n\nGuía verificada del portal:\n" + "\n\n".join(
-        f"{tema.titulo}\n{tema.pasos}" for tema in temas
+        f"{tema.titulo}\n{tema.pasos}" for tema in seleccion
     )
 
 
-def _relevantes(preguntas: list[str]) -> list[Tema]:
+def _relevantes(preguntas: list[str], temas) -> list[Tema]:
     consultas = [palabras(texto) for texto in preguntas[-2:]][::-1]
 
     def afinidad(consulta: frozenset[str], alternativa: frozenset[str]) -> tuple[int, float]:
@@ -111,7 +119,7 @@ def _relevantes(preguntas: list[str]) -> list[Tema]:
 
     ordenados = [
         (tuple(max(afinidad(consulta, alternativa) for alternativa in tema.preguntas) for consulta in consultas), tema)
-        for tema in TEMAS
+        for tema in temas
     ]
     ordenados.sort(key=lambda resultado: resultado[0], reverse=True)
     return [
@@ -120,17 +128,23 @@ def _relevantes(preguntas: list[str]) -> list[Tema]:
     ][:2]
 
 
-def destacadas() -> list[str]:
+def destacadas(*, administrador=False) -> list[str]:
+    if administrador:
+        return [tema.ejemplos[0] for tema in TEMAS_ADMIN]
     vistas = ("telefonia", "chat-video", "nube", "actas", "operacion", "cuenta")
     return [next(tema.ejemplos[0] for tema in TEMAS if tema.vista == vista) for vista in vistas]
 
 
-def relacionadas(tema: Tema | None, preguntas: list[str]) -> list[str]:
+def relacionadas(tema: Tema | None, preguntas: list[str], *, temas=TEMAS) -> list[str]:
     if tema is None:
-        temas = _relevantes(preguntas)
-        if not temas:
+        relevantes = _relevantes(preguntas, temas)
+        if not relevantes:
             return []
-        tema = temas[0]
+        tema = relevantes[0]
+    if tema.vista.startswith("admin-"):
+        alternativas = [otra for otra in TEMAS_ADMIN if otra is not tema]
+        alternativas.sort(key=lambda otra: otra.vista != tema.vista)
+        return [otra.ejemplos[0] for otra in alternativas[:3]]
     referencias = {
         "telefonia": ("chat-video",), "chat-video": ("actas", "telefonia"),
         "nube": ("chat-video", "actas"), "actas": ("chat-video", "nube"),
