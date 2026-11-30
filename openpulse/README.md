@@ -77,7 +77,7 @@ Para instalar o actualizar Asterisk desde macOS o Windows, sigue la [guía de Te
 CHAT_API_POOL='[{"nombre":"Ollama de respaldo","tipo":"ollama","url":"http://ollama-respaldo:11434","modelo":"qwen2.5:7b","externo":false},{"nombre":"Proveedor externo","tipo":"openai","url":"https://api.ejemplo.invalid/v1","modelo":"modelo-configurado","externo":true,"clave_env":"OPENPULSE_CHAT_KEY"}]'
 ```
 
-Configura las credenciales de chat en `.env.chat` con el nombre indicado en `clave_env` y recrea el portal. Sigue la política de datos de tu organización al elegir los proveedores. Por defecto solo se consulta el pool local. El asistente puede probar otro servicio si el primero falla antes de generar texto. Si se corta una respuesta ya iniciada, informa del error y permite reintentar. El audio, la transcripción y la publicación de actas usan los servicios locales aunque el chat tenga proveedores externos.
+Configura las credenciales de chat en `.env.chat` con el nombre indicado en `clave_env` y recrea el portal. El asistente busca primero en la [guía rápida de OpenPulse](portal/app/GUIA_OPENPULSE.md) y responde las preguntas frecuentes allí mismo, sin consultar un modelo. Para las demás consultas, **IA local** usa Ollama por defecto. **IA externa** requiere una sesión de Keycloak y envía al proveedor configurado el mensaje y hasta 15 mensajes anteriores, con selección explícita para cada envío. Si falla antes de generar texto, el asistente puede probar otro proveedor del modo elegido. El audio, la transcripción y la publicación de actas usan los servicios locales.
 
 ## Alcance operativo
 

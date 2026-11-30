@@ -238,6 +238,8 @@ services:
     env_file:
       - path: ./.env.chat
         required: false
+      - path: ./.env.admin
+        required: false
     volumes:
       - portal_data:/var/lib/openpulse
       - asterisk_grabaciones:/var/lib/openpulse-grabaciones

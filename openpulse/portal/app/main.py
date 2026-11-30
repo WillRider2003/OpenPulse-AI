@@ -13,6 +13,7 @@ import datetime
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
@@ -20,6 +21,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import asynccontextmanager, suppress
 from uuid import UUID
 
 import httpx
@@ -31,8 +33,11 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 import acta_core
+import admin_api
+import auditoria
 import chat_pool
 import conversaciones
+import identidad_admin
 import llamadas
 import monitoreo
 import sesiones
@@ -86,27 +91,34 @@ ENLACES = {
     "archivos": acceso_nextcloud("/apps/files/"),
     "nextcloud_https": NC_HTTPS,
     "grafana": f"http://{HOST_IP}:3000",
-    "prometheus": f"http://{HOST_IP}:9090/targets",
+    "prometheus": "/api/monitoreo",
     "uptime": f"http://{HOST_IP}:3001",
     "keycloak_cuenta": f"{KC_REALM_URL}/account/",
     "keycloak_seguridad": f"{KC_REALM_URL}/account/account-security/signing-in",
 }
 
 SISTEMA_CHAT = (
-    "Eres el Asistente OpenPulse del Estudio Contable Andes & Asociados S.A.C. Respondes en espanol, de forma breve y clara.\n"
-    "Reglas: no inventes datos de clientes, montos, plazos ni normas. Si no sabes algo o no esta en el contexto, "
-    "dilo con honestidad. Para temas tributarios, da orientacion general y recomienda verificar con la normativa "
-    "vigente de SUNAT. Puedes ayudar a redactar correos, documentos y resumenes, y a usar la plataforma.\n\n"
-    "CONTEXTO DE LA PLATAFORMA:\n"
-    f"- Portal: este mismo sitio. Nextcloud (archivos, Talk, documentos con Collabora): {NC_HTTPS}\n"
-    f"- Telefonia IP (Linphone): dominio {HOST_IP}:5070 (UDP) o {HOST_IP}:5061 (TLS), cifrado SRTP. "
-    "La extension 600 es la prueba de eco.\n"
-    "- Directorio: " + "; ".join(f"{p['nombre']} ({p['rol']}) ext. {p['ext']}" for p in EQUIPO) + ".\n"
-    "- Actas: en la seccion 'Asistente IA > Actas' se sube el audio, la IA genera un borrador y una persona "
-    "lo revisa antes de publicarlo en la sala de Talk."
+    "Información local del Estudio Contable Andes & Asociados S.A.C.\n"
+    "Para temas tributarios, da orientación general y pide verificar la normativa vigente de SUNAT.\n"
+    "Directorio de Telefonía: " + "; ".join(f"{p['nombre']} ({p['rol']}) ext. {p['ext']}" for p in EQUIPO) + "."
 )
 
-app = FastAPI(title="OpenPulse AI - Portal", docs_url=None, redoc_url=None)
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def ciclo(_):
+    tarea = asyncio.create_task(vigilar_servicios())
+    try:
+        yield
+    finally:
+        tarea.cancel()
+        with suppress(asyncio.CancelledError):
+            await tarea
+
+
+app = FastAPI(title="OpenPulse AI - Portal", docs_url=None, redoc_url=None, lifespan=ciclo)
+app.include_router(admin_api.router)
 app.add_middleware(
     SessionMiddleware,
     secret_key=os.environ.get("PORTAL_SECRET") or secrets.token_urlsafe(32),
@@ -126,7 +138,17 @@ async def proteger_respuestas(request: Request, call_next):
             and origen is not None and origen != _base_url(request)):
         response = JSONResponse({"error": "La petición debe venir del portal."}, status_code=403)
     else:
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except Exception:
+            await registrar_peticion(request, 500)
+            raise
+    await registrar_peticion(request, response.status_code)
+    if getattr(request.state, "conservar_cookie", False):
+        response.raw_headers = [
+            (key, value) for key, value in response.raw_headers
+            if key.lower() != b"set-cookie" or not value.startswith(b"openpulse_portal_v2=")
+        ]
     if request.url.path.startswith(("/portal", "/api/", "/auth/", "/login")):
         response.headers["Cache-Control"] = "no-store, private"
         response.headers["Pragma"] = "no-cache"
@@ -136,9 +158,26 @@ async def proteger_respuestas(request: Request, call_next):
     return response
 
 
+async def registrar_peticion(request, estado_http):
+    ruta = getattr(request.scope.get("route"), "path", "")
+    if not ruta.startswith(("/api/", "/auth/")):
+        return
+    if request.method == "GET" and not ruta.startswith("/auth/") and estado_http not in (403, 429) and estado_http < 500:
+        return
+    categoria = "Acceso" if ruta.startswith("/auth/") else "Portal"
+    try:
+        await asyncio.to_thread(auditoria.registrar, categoria, f"{request.method} {ruta}",
+                                getattr(request.state, "actor", ""), str(estado_http))
+    except Exception:
+        logger.exception("No se pudo escribir el registro de auditoría")
+
+
 # ------------------------------------------------------------------ sesion / SSO (OIDC + PKCE)
 def sesion_actual(request: Request) -> dict | None:
-    return sesiones.leer(request.session.get("sid"))
+    sesion = sesiones.leer(request.session.get("sid"))
+    if sesion:
+        request.state.actor = sesion["usuario"].get("usuario", "")
+    return sesion
 
 
 def usuario_actual(request: Request) -> dict:
@@ -156,6 +195,9 @@ def _base_url(request: Request) -> str:
 
 @app.get("/auth/login")
 def login(request: Request):
+    if sesion_actual(request):
+        return RedirectResponse("/portal")
+    request.session.setdefault("navegador", secrets.token_urlsafe(32))
     verifier = secrets.token_urlsafe(64)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     state = secrets.token_urlsafe(24)
@@ -168,15 +210,20 @@ def login(request: Request):
         "state": state,
         "code_challenge": challenge,
         "code_challenge_method": "S256",
+        "prompt": "login",
     }
     return RedirectResponse(f"{KC_REALM_URL}/protocol/openid-connect/auth?{urllib.parse.urlencode(params)}")
 
 
 @app.get("/auth/callback")
 async def callback(request: Request, code: str = "", state: str = "", error: str = ""):
-    pendiente = request.session.pop("oidc", None)
+    if sesion_actual(request):
+        return RedirectResponse("/portal")
+    pendiente = request.session.get("oidc")
     if error or not pendiente or state != pendiente.get("state") or not code:
+        request.state.conservar_cookie = True
         return RedirectResponse("/login?error=sso")
+    request.session.pop("oidc", None)
     async with httpx.AsyncClient(timeout=15, follow_redirects=False) as cli:
         tok = await cli.post(f"{KC_BACKCHANNEL}/protocol/openid-connect/token", data={
             "grant_type": "authorization_code",
@@ -202,9 +249,20 @@ async def callback(request: Request, code: str = "", state: str = "", error: str
         "email": datos.get("email", ""),
         "email_verificado": datos.get("email_verified") is True,
     }
-    anterior = request.session.get("sid")
+    navegador = request.session.get("navegador") or secrets.token_urlsafe(32)
+    request.state.actor = usuario["usuario"]
+    try:
+        sid = sesiones.crear(usuario, tokens.get("id_token", ""), request.session.get("sid"), tokens, navegador)
+    except sesiones.CuentaSuspendida:
+        auditoria.registrar("Acceso", "Ingreso bloqueado", usuario["usuario"], "denegado")
+        return RedirectResponse("/login?error=suspendida")
+    except sesiones.SesionOcupada:
+        # Do not overwrite the session cookie set by the successful parallel OIDC callback.
+        request.state.conservar_cookie = True
+        return RedirectResponse("/portal")
     request.session.clear()
-    request.session["sid"] = sesiones.crear(usuario, tokens.get("id_token", ""), anterior, tokens)
+    request.session.update(sid=sid, navegador=navegador)
+    auditoria.registrar("Acceso", "Sesión iniciada", usuario["usuario"])
     return RedirectResponse("/portal")
 
 
@@ -216,6 +274,7 @@ def logout(request: Request, csrf: str = Form("")):
     if not hmac.compare_digest(csrf.encode(), sesion["csrf"].encode()):
         raise HTTPException(403, "Solicitud de cierre de sesión inválida")
     sesiones.revocar(request.session.get("sid"))
+    auditoria.registrar("Acceso", "Sesión cerrada", sesion["usuario"].get("usuario", ""))
     request.session.clear()
     params = {"client_id": KC_CLIENT_ID, "post_logout_redirect_uri": f"{_base_url(request)}/"}
     if sesion["id_token"]:
@@ -252,7 +311,8 @@ def yo(request: Request):
     if not usuario and not REQUIRE_LOGIN:
         usuario = usuario_actual(request)
     return {"autenticado": bool(usuario), "usuario": usuario, "requiere_login": REQUIRE_LOGIN,
-            "csrf": sesion["csrf"] if sesion else ""}
+            "csrf": sesion["csrf"] if sesion else "", "administrador": identidad_admin.es_admin(usuario),
+            "vence": sesion["vence"] if sesion else None, "ahora": int(time.time())}
 
 
 @app.get("/api/config")
@@ -265,10 +325,16 @@ def config(_: dict = Depends(usuario_actual)):
         "enlaces": ENLACES,
         "modelo": OLLAMA_MODEL,
         "proveedores_externos": [p.nombre for p in CHAT_POOL if p.externo],
+        "politica": sesiones.politica(),
+        "preguntas_frecuentes": chat_pool.guia_asistente.destacadas(),
         "max_audio_mb": MAX_AUDIO_MB,
         "sala_actas": TALK_ROOM_NAME,
     }
 
+
+@app.get("/api/politica")
+def politica(_: dict = Depends(usuario_actual)):
+    return sesiones.politica()
 
 # ------------------------------------------------------------------ telefono WebRTC del portal
 def clave_sip_web(ext: str) -> str:
@@ -380,15 +446,53 @@ async def estado(_: dict = Depends(usuario_actual)):
     return {"servicios": res, "hora": ahora.isoformat()}
 
 
+async def vigilar_servicios():
+    anterior = {}
+    while True:
+        try:
+            await asyncio.to_thread(auditoria.purgar)
+            revision = await estado(None)
+            for servicio in revision["servicios"]:
+                clave, condicion = servicio["id"], servicio["estado"]
+                if anterior.get(clave) != condicion:
+                    await asyncio.to_thread(auditoria.registrar, "Servicios", servicio["nombre"],
+                                            "monitor", condicion, servicio["nota"])
+                    anterior[clave] = condicion
+            if identidad_admin.SECRET:
+                async with identidad_admin.cliente() as http:
+                    eventos = await identidad_admin.get(http, "/events", type="LOGIN_ERROR", max=100)
+                for evento in eventos:
+                    momento = int(evento["time"]) // 1000
+                    if momento < time.time() - 31 * 86400:
+                        continue
+                    referencia = "kc-" + hashlib.sha256(json.dumps(evento, sort_keys=True).encode()).hexdigest()
+                    await asyncio.to_thread(auditoria.registrar, "Acceso", "Ingreso rechazado por Keycloak",
+                                            "Keycloak", "denegado", evento.get("error", ""),
+                                            instante=momento, referencia=referencia)
+        except Exception:
+            logger.exception("No se completó el muestreo de auditoría")
+        await asyncio.sleep(60)
+
+
 # ------------------------------------------------------------------ asistente IA (chat)
 @app.post("/api/chat")
 async def chat(request: Request, consulta: chat_pool.Consulta, usuario: dict = Depends(usuario_actual)):
-    if consulta.permitir_externo and not usuario.get("sub"):
+    if consulta.usa_externo and not usuario.get("sub"):
         raise HTTPException(403, "El acceso a proveedores externos requiere una cuenta de Keycloak")
+    politica = sesiones.politica()
+    if consulta.modo == "externo" and not politica["ia_externa"]:
+        raise HTTPException(403, "IA externa deshabilitada por el administrador.")
     ndjson = "application/x-ndjson" in request.headers.get("accept", "")
 
     async def flujo():
-        async for evento in chat_pool.responder(CHAT_POOL, consulta, SISTEMA_CHAT):
+        proveedor = ""
+        async for evento in chat_pool.responder(CHAT_POOL, consulta, SISTEMA_CHAT,
+                                                local=politica["ia_local"], externo=politica["ia_externa"]):
+            if evento["tipo"] == "proveedor":
+                proveedor = evento["nombre"]
+            if evento["tipo"] in {"fin", "error"}:
+                await asyncio.to_thread(auditoria.registrar, "IA", "Respuesta del asistente",
+                                        usuario.get("usuario", ""), evento["tipo"], proveedor or (consulta.modo or "local"))
             if ndjson:
                 yield json.dumps(evento, ensure_ascii=False) + "\n"
             elif evento["tipo"] == "texto":
@@ -431,6 +535,8 @@ def eliminar_conversacion(identificador: UUID, cuenta: str = Depends(propietario
 @app.post("/api/actas/procesar")
 def procesar_acta(audio: UploadFile | None = File(None), texto: str = Form(""),
                   _: dict = Depends(usuario_actual)):
+    if not sesiones.politica()["ia_local"]:
+        raise HTTPException(403, "IA local deshabilitada por el administrador.")
     t0 = time.perf_counter()
     info_stt = {}
     if audio is not None and audio.filename:
