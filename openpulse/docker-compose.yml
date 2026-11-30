@@ -31,7 +31,7 @@ services:
       LDAP_DOMAIN: "openpulse.local"
       LDAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD}
     ports:
-      - "389:389"
+      - "127.0.0.1:389:389"
     volumes:
       - ldap_data:/var/lib/ldap
       - ldap_config:/etc/ldap/slapd.d
@@ -121,8 +121,8 @@ services:
     ports:
       - "5070:5060/udp"
       - "5061:5061/tcp"
-      - "8088:8088/tcp"
-      - "8089:8089/tcp"
+      - "127.0.0.1:8088:8088/tcp"
+      - "127.0.0.1:8089:8089/tcp"
       - "10000-10100:10000-10100/udp"
     volumes:
       - ${ASTERISK_PJSIP_FILE:-./asterisk/conf/pjsip.conf}:/etc/asterisk/pjsip.conf
@@ -174,7 +174,7 @@ services:
     image: prom/prometheus:v2.55.1
     restart: unless-stopped
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
@@ -209,7 +209,7 @@ services:
       - nextcloud
       - keycloak
     ports:
-      - "8090:8000"
+      - "127.0.0.1:8090:8000"
     env_file:
       - path: ./.env.chat
         required: false
