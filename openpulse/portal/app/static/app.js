@@ -394,8 +394,8 @@ async function cargarEstado() {
       <div class="who"><b>${esc(s.nombre)}</b><span>${esc(s.detalle)}${s.nota ? " · " + esc(notaServicio(s.nota)) : ""}</span></div>
       <span class="pill ${s.estado}">${TXT_ESTADO[s.estado]}</span></div>`).join("");
   $("#estadoTabla").innerHTML = d.servicios.map((s) => `
-    <tr><td><b>${esc(s.nombre)}</b></td><td>${esc(s.detalle)}</td><td><span class="pill ${s.estado}">${TXT_ESTADO[s.estado]}</span></td>
-    <td class="latency-cell">${s.estado === "caido" ? "—" : `${Number(s.ms)} ms`}</td><td class="crumbs">${esc(notaServicio(s.nota))}</td></tr>`).join("");
+    <tr><td data-label="Servicio"><b>${esc(s.nombre)}</b></td><td data-label="Componente">${esc(s.detalle)}</td><td data-label="Estado"><span class="pill ${s.estado}">${TXT_ESTADO[s.estado]}</span></td>
+    <td data-label="Respuesta" class="latency-cell">${s.estado === "caido" ? "—" : `${Number(s.ms)} ms`}</td><td data-label="Detalle" class="crumbs">${esc(notaServicio(s.nota))}</td></tr>`).join("");
   $("#estadoHora").textContent = `Última comprobación: ${new Date(d.hora).toLocaleTimeString("es-PE")}`;
   pintarGraficos(d.servicios);
 }
@@ -1478,6 +1478,9 @@ function iniciarChatNativo() {
     if (v) { e.preventDefault(); unirseVideo(v.dataset.videoSala); }
     const r = e.target.closest("[data-resumir-sala]");
     if (r) { e.preventDefault(); resumirSala(r.dataset.resumirSala, r); }
+    const x = e.target.closest("[data-borrar-msg]");
+    if (x) { e.preventDefault(); borrarMensaje(x.dataset.borrarMsg, x); }
+    if (e.target.closest("[data-chat-volver]")) { e.preventDefault(); $("#chatApp").classList.remove("abierta"); $("#chatApp").scrollIntoView({ block: "start" }); }
   });
   cargarSalas();
   setInterval(cargarSalas, 6000);
@@ -1532,10 +1535,11 @@ function pintarCabecera() {
   const p = s.tipo === 1 ? personaDe(s.contraparte) : null;
   const [txt, color] = estadoPresencia(p?.nc);
   const sub = p ? `<span data-pres-txt="${esc(p.nc)}" style="color:${color}">${esc(txt)}</span>` : `<span>${s.tipo === 3 ? "Sala pública" : "Grupo"}</span>`;
-  $("#chatCab").innerHTML = `<div class="who"><b>${esc(s.nombre)}</b>${sub}</div><div class="sp"></div>
-    ${p ? `<button class="btn sm" type="button" data-llamar="${esc(p.ext)}">${icon("phone")}Llamar</button>` : ""}
+  $("#chatCab").innerHTML = `<button class="btn sm chat-volver" type="button" data-chat-volver title="Volver a las conversaciones" aria-label="Volver a las conversaciones">${icon("chev")}</button>
+    <div class="who"><b>${esc(s.nombre)}</b>${sub}</div><div class="sp"></div>
+    ${p ? `<button class="btn sm" type="button" data-llamar="${esc(p.ext)}" title="Llamar a ${esc(p.nombre)} (${esc(p.ext)})">${icon("phone")}Llamar</button>` : ""}
     <button class="btn sm" type="button" data-resumir-sala="${esc(s.token)}" title="La IA local redacta un resumen con acuerdos a partir del chat">${icon("spark")}Resumir con IA</button>
-    <button class="btn sm mint" type="button" data-video-sala="${esc(s.token)}">${icon("video")}${s.en_llamada ? "Unirme a la videollamada" : "Videollamada"}</button>`;
+    <button class="btn sm mint" type="button" data-video-sala="${esc(s.token)}" title="${s.en_llamada ? "Unirme a la videollamada" : "Iniciar videollamada"}">${icon("video")}${s.en_llamada ? "Unirme a la videollamada" : "Videollamada"}</button>`;
 }
 
 async function chatCon(uid) {
@@ -1551,6 +1555,17 @@ async function chatCon(uid) {
 
 const hora = (t) => new Date(t * 1000).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" });
 
+// Eventos internos de Talk que no se muestran como mensaje (los borrados actualizan la burbuja original)
+const EVENTOS_OCULTOS = new Set(["message_deleted", "message_edited", "reaction", "reaction_deleted", "reaction_revoked", "history_cleared"]);
+
+function marcarBorrado(id) {
+  const el = $(`#chatMsgs [data-id="${CSS.escape(String(id))}"]`);
+  if (!el || el.classList.contains("borrado")) return;
+  el.classList.add("borrado");
+  el.querySelector("p").textContent = el.classList.contains("mio") ? "Eliminaste este mensaje" : "Se eliminó este mensaje";
+  el.querySelector(".msg-borrar")?.remove();
+}
+
 function agregarMensajes(lista) {
   const cont = $("#chatMsgs");
   const abajo = cont.scrollHeight - cont.scrollTop - cont.clientHeight < 80;
@@ -1559,16 +1574,24 @@ function agregarMensajes(lista) {
     if (!m.id || CH.ids.has(m.id)) continue;
     CH.ids.add(m.id);
     CH.ultimo = Math.max(CH.ultimo, m.id);
+    if (m.sistema && EVENTOS_OCULTOS.has(m.evento)) {
+      if (m.evento === "message_deleted" && m.padre) marcarBorrado(m.padre);
+      continue;
+    }
     const el = document.createElement("div");
+    el.dataset.id = m.id;
     if (m.sistema) {
       el.className = "msg sis";
       el.innerHTML = `<span>${esc(m.texto)} · ${hora(m.fecha)}</span>`;
       anterior = "";
     } else {
       const mio = m.autor === miUid();
-      el.className = `msg${mio ? " mio" : ""}`;
+      el.className = `msg${mio ? " mio" : ""}${m.borrado ? " borrado" : ""}`;
       el.dataset.autor = m.autor;
-      el.innerHTML = `${!mio && anterior !== m.autor ? `<b>${esc(m.nombre)}</b>` : ""}<p>${esc(m.texto)}</p><time>${hora(m.fecha)}</time>`;
+      const texto = m.borrado ? (mio ? "Eliminaste este mensaje" : "Se eliminó este mensaje") : m.texto;
+      const borrar = mio && !m.borrado
+        ? `<button class="msg-borrar" type="button" data-borrar-msg="${esc(m.id)}" title="Eliminar para todos" aria-label="Eliminar mensaje">${icon("trash")}</button>` : "";
+      el.innerHTML = `${!mio && anterior !== m.autor ? `<b>${esc(m.nombre)}</b>` : ""}<p>${esc(texto)}</p><time>${hora(m.fecha)}</time>${borrar}`;
       anterior = m.autor;
     }
     cont.append(el);
@@ -1576,7 +1599,22 @@ function agregarMensajes(lista) {
   if (abajo || lista.some((m) => m.autor === miUid())) cont.scrollTop = cont.scrollHeight;
 }
 
+async function borrarMensaje(id, boton) {
+  const ok = await dialogo({ titulo: "Eliminar mensaje", texto: "Se eliminará para todos los participantes de la conversación. Talk solo permite eliminar tus mensajes de las últimas 6 horas.", aceptar: "Eliminar para todos" });
+  if (!ok) return;
+  boton.disabled = true;
+  try {
+    await api(`/api/talk/salas/${encodeURIComponent(CH.activa)}/mensajes/${encodeURIComponent(id)}`, { method: "DELETE" });
+    marcarBorrado(id);
+  } catch (e) {
+    boton.disabled = false;
+    aviso({ titulo: "No se eliminó el mensaje", texto: e.message, icono: "alert" });
+  }
+}
+
 async function abrirSala(token) {
+  $("#chatApp").classList.add("abierta");   // en el celular la conversación ocupa toda la tarjeta (como WhatsApp)
+  if (matchMedia("(max-width: 760px)").matches) $("#chatApp").scrollIntoView({ block: "start" });
   CH.activa = token; CH.ultimo = 0; CH.ids.clear();
   const gen = ++CH.gen;
   pintarSalas(); pintarCabecera();
@@ -1593,7 +1631,7 @@ async function abrirSala(token) {
   $("#chatMsgs").scrollTop = $("#chatMsgs").scrollHeight;
   const s = CH.salas.find((x) => x.token === token);
   if (s) { s.no_leidos = 0; pintarSalas(); pintarContador(CH.salas.reduce((a, x) => a + x.no_leidos, 0)); }
-  $("#chatTexto").focus();
+  if (matchMedia("(min-width: 761px)").matches) $("#chatTexto").focus();   // en el celular no abrir el teclado solo
   escuchar(gen);
 }
 

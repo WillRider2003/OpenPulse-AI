@@ -969,12 +969,26 @@ async def talk_transcripcion(request: Request, token: str = ParamRuta(pattern=_T
                            params={"lookIntoFuture": 0, "limit": 200, "setReadMarker": 0})
     mensajes = sorted((talk_usuario.mensaje(m) for m in datos or []), key=lambda m: m["id"] or 0)
     lineas = [f"[{datetime.datetime.fromtimestamp(m['fecha']):%d/%m %H:%M}] {m['nombre']}: {m['texto']}"
-              for m in mensajes if not m["sistema"] and m["texto"].strip()]
+              for m in mensajes if not m["sistema"] and not m["borrado"] and m["texto"].strip()]
     texto = "\n".join(lineas)
     while len(texto) > 23500 and lineas:   # limite del flujo de actas: se conservan los mensajes mas recientes
         lineas.pop(0)
         texto = "\n".join(lineas)
     return {"texto": texto, "mensajes": len(lineas)}
+
+
+@app.delete("/api/talk/salas/{token}/mensajes/{mensaje_id}")
+async def talk_borrar(request: Request, token: str = ParamRuta(pattern=_TOKEN_SALA),
+                      mensaje_id: int = ParamRuta(gt=0), _: dict = Depends(usuario_actual)):
+    """Eliminar para todos. Talk solo lo permite con mensajes propios de las ultimas 6 horas (o a moderadores)."""
+    _, sistema = await _talk(request, "DELETE", f"/ocs/v2.php/apps/spreed/api/v1/chat/{token}/{mensaje_id}", errores={
+        400: "Solo puedes eliminar mensajes de las últimas 6 horas.",
+        403: "Solo puedes eliminar tus propios mensajes.",
+        404: "El mensaje ya no existe.",
+        405: "Este mensaje no se puede eliminar.",
+    })
+    padre = (sistema or {}).get("parent") if isinstance(sistema, dict) else None
+    return {"mensaje": talk_usuario.mensaje(padre) if isinstance(padre, dict) else {"id": mensaje_id, "borrado": True}}
 
 
 @app.post("/api/talk/directo")

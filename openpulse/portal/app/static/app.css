@@ -822,3 +822,74 @@ svg.spark .spark-hit rect:hover { fill: var(--line); opacity: .5; }
   .admin-table td[data-label]::before { content:attr(data-label);color:var(--muted);font-size:.76rem; }
   .admin-table :is(.pill,.btn) { justify-self:start; }
 }
+
+/* ===================== Diseño responsive (celular y tablet) ===================== */
+/* Chat: las columnas no deben estirarse con textos largos */
+.chat-app { grid-template-columns:280px minmax(0,1fr); }
+.chat-hilo-h .who { min-width:0; }
+.chat-hilo-h .who b { display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+.chat-volver { display:none; }
+.chat-volver svg { transform:rotate(180deg); }
+
+/* Eliminar mensaje (como WhatsApp): botón en los mensajes propios */
+.msg { position:relative; }
+.msg-borrar { position:absolute;top:4px;left:-34px;width:28px;height:28px;display:grid;place-items:center;border-radius:50%;
+  border:1px solid var(--line);background:var(--card);color:var(--muted);cursor:pointer;opacity:0;transition:opacity .15s; }
+.msg-borrar svg { width:14px;height:14px; }
+.msg.mio:hover .msg-borrar, .msg-borrar:focus-visible { opacity:1; }
+.msg-borrar:hover { color:var(--bad);border-color:var(--bad); }
+.msg.borrado p { font-style:italic;color:var(--muted); }
+.msg.borrado p::before { content:"⊘ ";font-style:normal; }
+@media (hover:none) { .msg.mio .msg-borrar { opacity:.75; } }
+
+.reunion-row a.link { word-break:break-all; }
+
+@media (max-width:760px) {
+  /* Chat como en el celular: lista o conversación, una a la vez, ocupando la pantalla */
+  .chat-app { grid-template-columns:minmax(0,1fr);height:calc(100dvh - 150px);min-height:420px; }
+  .chat-app .chat-lista { max-height:none;border-right:0;border-bottom:0; }
+  .chat-app .chat-hilo { display:none;height:auto; }
+  .chat-app.abierta .chat-lista { display:none; }
+  .chat-app.abierta .chat-hilo { display:flex; }
+  .chat-volver { display:inline-flex; }
+  .chat-hilo-h { flex-wrap:nowrap;gap:6px;padding:8px 10px; }
+  .chat-hilo-h .sp { display:none; }
+  .chat-hilo-h .who { flex:1; }
+  .chat-hilo-h .btn { font-size:0;gap:0;padding:8px;min-width:38px;min-height:38px;justify-content:center; }
+  .chat-hilo-h .btn svg { width:17px;height:17px; }
+  .chat-msgs { padding:10px; }
+  .msg { max-width:85%; }
+  .msg-borrar { left:-32px; }
+  .chat-form { padding:8px; }
+  /* iOS acerca la página si el texto de un campo mide menos de 16 px */
+  input.in, textarea.in, select.in, .chat-nuevo { font-size:16px; }
+  .talk-frame, .nube-frame { height:calc(100dvh - 170px);min-height:420px; }
+}
+
+@media (max-width:560px) {
+  /* Directorio y presencia: acciones solo con ícono para que el nombre no se parta */
+  .row > .btn.sm { font-size:0;gap:0;padding:8px;min-width:38px;min-height:38px;justify-content:center; }
+  .row > .btn.sm svg { width:17px;height:17px; }
+  .row .who { min-width:0; }
+  /* Grabaciones: reproductor a lo ancho */
+  .grab-item audio { max-width:100%;width:100%; }
+}
+
+@media (max-width:600px) {
+  /* Estado de servicios: cada servicio como tarjeta en lugar de tabla con desplazamiento lateral */
+  .service-table { overflow:visible; }
+  .service-table table { min-width:0; }
+  .service-table table, .service-table tbody, .service-table tr { display:block; }
+  .service-table thead { position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%); }
+  .service-table tr { padding:.6rem 1rem;border-bottom:1px solid var(--line); }
+  .service-table table.t td { display:grid;grid-template-columns:6.5rem minmax(0,1fr);gap:.45rem;align-items:center;padding:.2rem 0;border:0; }
+  .service-table td[data-label]::before { content:attr(data-label);color:var(--muted);font-size:.76rem; }
+  .service-table td:empty, .service-table td.crumbs:empty { display:none; }
+  .service-table :is(.pill) { justify-self:start; }
+  /* Disponibilidad por servicio: el rótulo del 95 % se pisaba con el de la meta */
+  .dot-axis .axis-scale i:first-child { display:none; }
+  .dot-axis, .dot-row, .spark-row { grid-template-columns:78px minmax(0,1fr) 70px;gap:8px; }
+}
+
+/* Al saltar al chat, que la barra superior fija no tape su cabecera */
+.chat-app, .talk-panel { scroll-margin-top:84px; }

@@ -38,7 +38,8 @@ async def token_acceso(sid: str, kc_url: str, client_id: str) -> str:
 
 
 async def ocs(sid: str, kc_url: str, client_id: str, nc_url: str, metodo: str, ruta: str,
-              datos: dict | None = None, params: dict | None = None, espera_s: float = 20) -> tuple[int, dict]:
+              datos: dict | None = None, params: dict | None = None, espera_s: float = 20,
+              errores: dict[int, str] | None = None) -> tuple[int, dict]:
     token = await token_acceso(sid, kc_url, client_id)
     cabeceras = {"OCS-APIRequest": "true", "Accept": "application/json", "Authorization": f"Bearer {token}"}
     async with httpx.AsyncClient(timeout=espera_s + 10) as cli:
@@ -51,6 +52,8 @@ async def ocs(sid: str, kc_url: str, client_id: str, nc_url: str, metodo: str, r
         cuerpo = r.json()
     except ValueError:
         cuerpo = {}
+    if errores and r.status_code in errores:
+        raise HTTPException(409, errores[r.status_code])
     if r.status_code >= 400:
         meta = cuerpo.get("ocs", {}).get("meta", {}) if isinstance(cuerpo, dict) else {}
         raise HTTPException(502, f"Talk respondió {r.status_code}: {meta.get('message') or r.text[:120]}")
@@ -83,8 +86,10 @@ def mensaje(m: dict) -> dict:
         "tipo_autor": m.get("actorType") or "",
         "fecha": m.get("timestamp") or 0,
         "texto": texto_mensaje(m),
-        "sistema": bool(m.get("systemMessage")) or m.get("messageType") == "comment_deleted",
+        "sistema": bool(m.get("systemMessage")),
+        "borrado": m.get("messageType") == "comment_deleted",   # «eliminado para todos», como en WhatsApp
         "evento": m.get("systemMessage") or "",
+        "padre": (m.get("parent") or {}).get("id") if isinstance(m.get("parent"), dict) else None,
     }
 
 
