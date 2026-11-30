@@ -1,0 +1,3 @@
+# Limite de tasa POR IP de origen: un atacante no afecta a los demas telefonos
+add rule inet openpulse_security antiflood udp dport 5060 update @sip_tasa_udp { ip saddr limit rate over 30/second burst 10 packets } counter drop comment "Anti-Flood SIP UDP (30 msg/s por IP)"
+add rule inet openpulse_security antiflood tcp dport 5061 ct state new update @sip_tasa_tls { ip saddr limit rate over 30/second burst 10 packets } counter drop comment "Anti-Flood SIP-TLS (30 conexiones/s por IP)"

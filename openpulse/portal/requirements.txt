@@ -1,0 +1,6 @@
+# Todas con licencia libre aprobada por la OSI
+fastapi==0.115.6          # MIT
+uvicorn==0.34.0           # BSD-3-Clause
+httpx==0.28.1             # BSD-3-Clause
+python-multipart==0.0.20  # Apache-2.0
+itsdangerous==2.2.0       # BSD-3-Clause (cookies de sesion firmadas)

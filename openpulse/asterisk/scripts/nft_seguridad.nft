@@ -1,0 +1,27 @@
+# OpenPulse AI - Firewall de la central (nftables): lista negra + anti-inundacion SIP
+table inet openpulse_security {
+    # IPs bloqueadas por fail2ban tras fallos de autenticacion SIP
+    set sip_blacklist {
+        type ipv4_addr
+        flags timeout
+        timeout 1h
+    }
+    # Contadores por IP de origen para limitar la tasa de mensajes SIP (UDP) y de conexiones TLS
+    set sip_tasa_udp {
+        type ipv4_addr
+        flags dynamic, timeout
+        timeout 1m
+    }
+    set sip_tasa_tls {
+        type ipv4_addr
+        flags dynamic, timeout
+        timeout 1m
+    }
+    chain input {
+        type filter hook input priority filter; policy accept;
+        ip saddr @sip_blacklist counter drop comment "IP bloqueada por fail2ban"
+        jump antiflood
+    }
+    chain antiflood {
+    }
+}

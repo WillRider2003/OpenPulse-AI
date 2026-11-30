@@ -1,0 +1,4 @@
+.env
+asterisk/conf/generado/
+
+caddy/caddy_root_ca.crt

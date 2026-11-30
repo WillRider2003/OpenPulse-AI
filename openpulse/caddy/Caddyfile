@@ -1,0 +1,28 @@
+{
+	auto_https disable_redirects
+	local_certs
+	default_sni 192.168.35.131
+}
+
+https://192.168.35.131:8443, https://localhost:8443 {
+	tls internal
+	reverse_proxy nextcloud:80 {
+		header_up X-Forwarded-Proto https
+		header_up X-Forwarded-Port 8443
+	}
+}
+
+https://192.168.35.131:8444, https://localhost:8444 {
+	tls internal
+	reverse_proxy keycloak:8080 {
+		header_up X-Forwarded-Proto https
+		header_up X-Forwarded-Port 8444
+	}
+}
+
+https://192.168.35.131:9443, https://localhost:9443 {
+	tls internal
+	reverse_proxy collabora:9980 {
+		header_up X-Forwarded-Proto https
+	}
+}

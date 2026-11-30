@@ -1,0 +1,17 @@
+# OpenPulse AI - fail2ban dentro del contenedor de Asterisk
+# (el entrypoint reemplaza __IGNORAR__ por la puerta de enlace de Docker; ver nota en la documentacion)
+[DEFAULT]
+backend  = polling
+ignoreip = 127.0.0.1/8 __IGNORAR__
+
+[sshd]
+enabled = false
+
+[asterisk]
+enabled  = true
+filter   = asterisk
+logpath  = /var/log/asterisk/messages.log
+maxretry = 3
+findtime = 600
+bantime  = 3600
+action   = openpulse-nft
