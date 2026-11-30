@@ -6,4 +6,8 @@ caddy-root.crt
 *.key
 *.pem
 .DS_Store
+__pycache__/
+*.pyc
+.openpulse-bootstrap-*
+openpulse/asterisk/conf/generado/
 

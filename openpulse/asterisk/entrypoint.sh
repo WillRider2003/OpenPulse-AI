@@ -5,18 +5,28 @@ CERT_DIR="/etc/asterisk/keys"
 mkdir -p "$CERT_DIR"
 
 # Generar certificado TLS de Autoridad Interna para SIP-TLS (:5061) y WebRTC WSS (:8089)
-if [ ! -f "$CERT_DIR/asterisk.pem" ]; then
-    echo "[OpenPulse AI] Generando certificados X.509 para SIP-TLS (puerto 5061) y WSS (8089)..."
+# La carpeta de claves se monta de forma persistente. Conserva el par anterior si existe.
+if [ -s "$CERT_DIR/asterisk.crt" ] && [ -s "$CERT_DIR/asterisk.key" ]; then
+    :
+elif [ -e "$CERT_DIR/asterisk.crt" ] || [ -e "$CERT_DIR/asterisk.key" ]; then
+    echo "[OpenPulse AI] Par TLS incompleto; restaura el respaldo de las claves." >&2
+    exit 1
+else
+    umask 077
+    SAN="DNS:openpulse.local"
+    if [ -n "${ASTERISK_HOST_IP:-}" ]; then
+        SAN="$SAN,IP:$ASTERISK_HOST_IP"
+    fi
     openssl req -x509 -nodes -newkey rsa:2048 \
-        -keyout "$CERT_DIR/asterisk.key" \
-        -out "$CERT_DIR/asterisk.crt" \
-        -days 365 \
-        -subj "/C=PE/ST=Lima/L=Lima/O=OpenPulse AI - PUCP TEL139/OU=Telefonia IP Segura/CN=openpulse.local" 2>/dev/null
-    cat "$CERT_DIR/asterisk.crt" "$CERT_DIR/asterisk.key" > "$CERT_DIR/asterisk.pem"
-    cp "$CERT_DIR/asterisk.crt" "$CERT_DIR/ca.crt"
-    chown -R asterisk:asterisk "$CERT_DIR" 2>/dev/null || true
-    chmod 600 "$CERT_DIR"/*
+        -keyout "$CERT_DIR/asterisk.key" -out "$CERT_DIR/asterisk.crt" -days 365 \
+        -subj "/CN=openpulse.local" -addext "subjectAltName=$SAN" 2>/dev/null
 fi
+umask 077
+cat "$CERT_DIR/asterisk.crt" "$CERT_DIR/asterisk.key" > "$CERT_DIR/asterisk.pem"
+cp "$CERT_DIR/asterisk.crt" "$CERT_DIR/ca.crt"
+chown -R asterisk:asterisk "$CERT_DIR" 2>/dev/null || true
+chmod 600 "$CERT_DIR/asterisk.key" "$CERT_DIR/asterisk.pem"
+umask 022
 
 # Normalizar finales de linea en scripts si se montaron desde Windows
 if [ -d /opt/openpulse/scripts ]; then

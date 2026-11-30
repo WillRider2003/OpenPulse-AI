@@ -129,23 +129,48 @@ class Instalacion:
         destino = RAIZ / "asterisk" / "conf" / "generado"
         destino.mkdir(parents=True, exist_ok=True)
         base = destino / "pjsip.base.conf"
+        extensiones = {ext for ext, *_ in EQUIPO}
+        ruta_config = os.environ.get("ASTERISK_PJSIP_FILE") or self.config.get("ASTERISK_PJSIP_FILE")
+        if ruta_config and (RAIZ / ruta_config).resolve() != base.resolve():
+            raise ValueError("ASTERISK_PJSIP_FILE debe apuntar a asterisk/conf/generado/pjsip.base.conf. "
+                             "Consulta la migración de Telefonía IP para conservar la configuración privada.")
         if not base.exists():
-            texto = (destino.parent / "pjsip.conf").read_text()
-            texto = re.sub(r"(?m)^(external_(?:media|signaling)_address)=.*$", rf"\g<1>={self.ip}", texto)
-            credenciales = {}
-            def cambiar(match):
-                ext = match[1]
-                nueva = secrets.token_urlsafe(24)
-                credenciales[ext] = nueva
-                return match[0].split("password=")[0] + f"password={nueva}"
-            texto = re.sub(r"(?m)^username=(100[1-5])\s*\npassword=.*$", cambiar, texto)
-            if "#tryinclude openpulse/pjsip_webrtc.conf" not in texto:
-                texto += "\n#tryinclude openpulse/pjsip_webrtc.conf\n"
-            ficha = destino / "credenciales-sip.txt"
-            if ficha.exists():
-                raise RuntimeError("Hay credenciales SIP sin el archivo de configuración. Revisa la copia privada.")
-            escribir_nuevo(ficha, "".join(f"{ext}={clave}\n" for ext, clave in credenciales.items()))
+            if (destino / "credenciales-sip.txt").exists():
+                raise RuntimeError("Falta pjsip.base.conf. Restaura la copia privada antes de regenerar.")
+            texto = (destino.parent / "pjsip.conf.template").read_text(encoding="utf-8")
+            texto = texto.replace("@HOST_IP@", str(ipaddress.IPv4Address(self.ip)))
+            for ext in sorted(extensiones):
+                marcador = f"@SIP_{ext}@"
+                if texto.count(marcador) != 1:
+                    raise ValueError(f"Marcador SIP inválido para {ext}")
+                texto = texto.replace(marcador, secrets.token_urlsafe(24))
             escribir_nuevo(base, texto)
+        credenciales = dict(re.findall(
+            r"(?m)^username=(100[1-5])\s*\npassword=([^\r\n]+)$", base.read_text(encoding="utf-8")))
+        if credenciales.keys() != extensiones:
+            raise ValueError("pjsip.base.conf debe contener las cinco credenciales SIP generadas.")
+        ficha = destino / "credenciales-sip.txt"
+        if not ficha.exists():
+            escribir_nuevo(ficha, "".join(f"{ext}={credenciales[ext]}\n" for ext in sorted(extensiones)))
+
+        (destino / "keys").mkdir(mode=0o700, exist_ok=True)
+        buzones = extensiones | {"610"}
+        config_buzon = destino / "voicemail.conf"
+        ficha_buzon = destino / "credenciales-buzon.txt"
+        if not config_buzon.exists():
+            if ficha_buzon.exists():
+                raise RuntimeError("Falta voicemail.conf. Restaura la copia privada.")
+            pines = {ext: str(10000000 + secrets.randbelow(90000000)) for ext in sorted(buzones)}
+            nombres = {ext: f"{nombre} {apellido}" for ext, _, nombre, apellido in EQUIPO}
+            nombres["610"] = "Grupo de llamadas"
+            texto = "[general]\nformat=wav\nmaxmsg=50\nmaxsecs=180\nminsecs=2\n\n[openpulse]\n"
+            texto += "".join(f"{ext} => {pines[ext]},{nombres[ext]}\n" for ext in pines)
+            escribir_nuevo(config_buzon, texto)
+        if not ficha_buzon.exists():
+            pines = dict(re.findall(r"(?m)^(\d+) => (\d+),", config_buzon.read_text(encoding="utf-8")))
+            if pines.keys() != buzones:
+                raise ValueError("voicemail.conf no contiene todos los buzones esperados.")
+            escribir_nuevo(ficha_buzon, "".join(f"{ext}={pines[ext]}\n" for ext in sorted(pines)))
         web = destino / "pjsip_webrtc.conf"
         if not web.exists():
             bloques = []
@@ -326,7 +351,7 @@ remove_existing=yes
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("accion", choices=("init-config", "bootstrap", "update-portal"))
+    parser.add_argument("accion", choices=("init-config", "bootstrap", "update-portal", "prepare-telephony"))
     parser.add_argument("--host", help="IPv4 LAN del servidor; requerida para init-config")
     parser.add_argument("--project", help="Nombre exacto del proyecto Compose")
     args = parser.parse_args()
@@ -345,6 +370,9 @@ def main():
             instalacion = Instalacion(config, proyecto)
             if args.accion == "bootstrap":
                 instalacion.bootstrap()
+            elif args.accion == "prepare-telephony":
+                instalacion.telefonia()
+                print("Telefonía preparada. Las credenciales privadas están en asterisk/conf/generado/.")
             else:
                 instalacion.actualizar_portal()
     except (ValueError, KeyError, OSError, RuntimeError) as error:

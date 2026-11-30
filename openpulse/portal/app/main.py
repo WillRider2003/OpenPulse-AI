@@ -31,6 +31,9 @@ from starlette.middleware.sessions import SessionMiddleware
 import acta_core
 import chat_pool
 import conversaciones
+import llamadas
+import monitoreo
+import sesiones
 
 # ------------------------------------------------------------------ configuracion
 HOST_IP = os.environ.get("HOST_IP", "localhost")
@@ -38,6 +41,7 @@ REQUIRE_LOGIN = os.environ.get("PORTAL_REQUIRE_LOGIN", "true").lower() != "false
 KC_REALM_URL = os.environ.get("KC_REALM_URL", f"http://{HOST_IP}:8081/realms/openpulse")
 KC_BACKCHANNEL = os.environ.get("KC_BACKCHANNEL_URL") or KC_REALM_URL
 KC_CLIENT_ID = os.environ.get("KC_CLIENT_ID", "portal")
+COOKIE_SEGURA = os.environ.get("PORTAL_SECURE_COOKIE", "false").lower() == "true"
 NC_INTERNAL = os.environ.get("NC_INTERNAL_URL", "http://nextcloud")
 NC_PUBLIC = os.environ.get("NC_PUBLIC_URL", f"http://{HOST_IP}:8080")
 # Talk por HTTPS: el navegador solo permite camara y microfono en conexiones seguras
@@ -81,7 +85,8 @@ ENLACES = {
     "grafana": f"http://{HOST_IP}:3000",
     "prometheus": f"http://{HOST_IP}:9090/targets",
     "uptime": f"http://{HOST_IP}:3001",
-    "keycloak_cuenta": f"{KC_REALM_URL}/account",
+    "keycloak_cuenta": f"{KC_REALM_URL}/account/",
+    "keycloak_seguridad": f"{KC_REALM_URL}/account/account-security/signing-in",
 }
 
 SISTEMA_CHAT = (
@@ -102,20 +107,41 @@ app = FastAPI(title="OpenPulse AI - Portal", docs_url=None, redoc_url=None)
 app.add_middleware(
     SessionMiddleware,
     secret_key=os.environ.get("PORTAL_SECRET") or secrets.token_urlsafe(32),
-    session_cookie="openpulse_portal",
+    session_cookie="openpulse_portal_v2",
     same_site="lax",
-    https_only=os.environ.get("PORTAL_SECURE_COOKIE", "false").lower() == "true",
-    max_age=8 * 3600,
+    https_only=COOKIE_SEGURA,
+    max_age=sesiones.DURACION,
 )
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
+@app.middleware("http")
+async def proteger_respuestas(request: Request, call_next):
+    origen = request.headers.get("origin")
+    if (request.method in {"POST", "PUT", "PATCH", "DELETE"}
+            and origen is not None and origen != _base_url(request)):
+        response = JSONResponse({"error": "La petición debe venir del portal."}, status_code=403)
+    else:
+        response = await call_next(request)
+    if request.url.path.startswith(("/portal", "/api/", "/auth/", "/login")):
+        response.headers["Cache-Control"] = "no-store, private"
+        response.headers["Pragma"] = "no-cache"
+    if "openpulse_portal" in request.cookies:
+        response.delete_cookie("openpulse_portal", secure=COOKIE_SEGURA, httponly=True)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
 # ------------------------------------------------------------------ sesion / SSO (OIDC + PKCE)
+def sesion_actual(request: Request) -> dict | None:
+    return sesiones.leer(request.session.get("sid"))
+
+
 def usuario_actual(request: Request) -> dict:
-    usuario = request.session.get("usuario")
-    if usuario:
-        return usuario
+    sesion = sesion_actual(request)
+    if sesion:
+        return sesion["usuario"]
     if not REQUIRE_LOGIN:
         return {"usuario": "invitado", "nombre": "Invitado (modo demo sin SSO)", "email": ""}
     raise HTTPException(status_code=401, detail="Inicia sesion con Keycloak")
@@ -166,24 +192,32 @@ async def callback(request: Request, code: str = "", state: str = "", error: str
         datos = info.json()
     if not datos.get("sub") or not datos.get("preferred_username"):
         return RedirectResponse("/login?error=userinfo")
-    request.session["usuario"] = {
+    usuario = {
         "sub": datos["sub"],
         "usuario": datos["preferred_username"],
         "nombre": datos.get("name") or datos.get("preferred_username", ""),
         "email": datos.get("email", ""),
+        "email_verificado": datos.get("email_verified") is True,
     }
-    request.session["id_token"] = tokens.get("id_token", "")
+    anterior = request.session.get("sid")
+    request.session.clear()
+    request.session["sid"] = sesiones.crear(usuario, tokens.get("id_token", ""), anterior)
     return RedirectResponse("/portal")
 
 
-@app.get("/auth/logout")
-def logout(request: Request):
-    id_token = request.session.get("id_token", "")
+@app.post("/auth/logout")
+def logout(request: Request, csrf: str = Form("")):
+    sesion = sesion_actual(request)
+    if not sesion:
+        return RedirectResponse("/", status_code=303)
+    if not hmac.compare_digest(csrf.encode(), sesion["csrf"].encode()):
+        raise HTTPException(403, "Solicitud de cierre de sesión inválida")
+    sesiones.revocar(request.session.get("sid"))
     request.session.clear()
     params = {"client_id": KC_CLIENT_ID, "post_logout_redirect_uri": f"{_base_url(request)}/"}
-    if id_token:
-        params["id_token_hint"] = id_token
-    return RedirectResponse(f"{KC_REALM_URL}/protocol/openid-connect/logout?{urllib.parse.urlencode(params)}")
+    if sesion["id_token"]:
+        params["id_token_hint"] = sesion["id_token"]
+    return RedirectResponse(f"{KC_REALM_URL}/protocol/openid-connect/logout?{urllib.parse.urlencode(params)}", status_code=303)
 
 
 # ------------------------------------------------------------------ paginas y configuracion
@@ -193,32 +227,37 @@ def inicio():
 
 
 @app.get("/login")
-def pagina_acceso(request: Request):
-    if request.session.get("usuario") or not REQUIRE_LOGIN:
+def pagina_acceso(request: Request, error: str = ""):
+    if sesion_actual(request) or not REQUIRE_LOGIN:
         return RedirectResponse("/portal")
-    return FileResponse(os.path.join(STATIC_DIR, "login.html"))
+    if error:
+        return FileResponse(os.path.join(STATIC_DIR, "login.html"))
+    return login(request)
 
 
 @app.get("/portal")
 def pagina_portal(request: Request):
-    if REQUIRE_LOGIN and not request.session.get("usuario"):
+    if REQUIRE_LOGIN and not sesion_actual(request):
         return RedirectResponse("/login")
     return FileResponse(os.path.join(STATIC_DIR, "index.html"))
 
 
 @app.get("/api/yo")
 def yo(request: Request):
-    usuario = request.session.get("usuario")
+    sesion = sesion_actual(request)
+    usuario = sesion["usuario"] if sesion else None
     if not usuario and not REQUIRE_LOGIN:
         usuario = usuario_actual(request)
-    return {"autenticado": bool(usuario), "usuario": usuario, "requiere_login": REQUIRE_LOGIN}
+    return {"autenticado": bool(usuario), "usuario": usuario, "requiere_login": REQUIRE_LOGIN,
+            "csrf": sesion["csrf"] if sesion else ""}
 
 
 @app.get("/api/config")
 def config(_: dict = Depends(usuario_actual)):
     return {
         "host": HOST_IP,
-        "sip": {"udp": f"{HOST_IP}:5070", "tls": f"{HOST_IP}:5061", "eco": "600"},
+        "sip": {"udp": f"{HOST_IP}:5070", "tls": f"{HOST_IP}:5061", "eco": "600",
+                "grupo": "610", "buzon": "620"},
         "equipo": EQUIPO,
         "enlaces": ENLACES,
         "modelo": OLLAMA_MODEL,
@@ -265,6 +304,29 @@ def sip_web(usuario: dict = Depends(usuario_actual)):
 
 
 # ------------------------------------------------------------------ estado de servicios
+@app.get("/api/llamadas")
+def historial_llamadas(usuario: dict = Depends(usuario_actual)):
+    if not usuario.get("sub"):
+        return []
+    return llamadas.listar(usuario["sub"])
+
+
+@app.post("/api/llamadas", status_code=204)
+def guardar_llamada(llamada: llamadas.Llamada, usuario: dict = Depends(usuario_actual)):
+    if not usuario.get("sub"):
+        raise HTTPException(403, "Se requiere una cuenta para guardar el historial de llamadas")
+    llamadas.registrar(usuario["sub"], llamada)
+    return Response(status_code=204)
+
+
+@app.get("/api/monitoreo")
+async def datos_monitoreo(_: dict = Depends(usuario_actual)):
+    try:
+        return await monitoreo.leer()
+    except (httpx.HTTPError, ValueError, KeyError):
+        raise HTTPException(503, "No se pudieron leer las mediciones de Prometheus") from None
+
+
 SERVICIOS = [
     ("nextcloud", "Nube privada", "Nextcloud · archivos, Talk y portal", "http", f"{NC_INTERNAL}/status.php"),
     ("collabora", "Documentos", "Collabora Online · edición compartida", "http", "http://collabora:9980/hosting/discovery"),
@@ -311,136 +373,8 @@ async def _chequear(cli: httpx.AsyncClient, sid, nombre, detalle, tipo, destino)
 async def estado(_: dict = Depends(usuario_actual)):
     async with httpx.AsyncClient(timeout=4, follow_redirects=True) as cli:
         res = await asyncio.gather(*[_chequear(cli, *s) for s in SERVICIOS])
-    return {"servicios": res, "hora": datetime.datetime.now().strftime("%H:%M:%S")}
-
-
-# ------------------------------------------------------------------ cumplimiento del SLA (Prometheus)
-PROMETHEUS_URL = os.environ.get("PROMETHEUS_URL", "http://prometheus:9090")
-SCRAPE_EXPORTADOR_S = 10  # intervalo de Prometheus para openpulse-sla-exporter (prometheus.yml)
-
-# (id, nombre, consulta, unidad, sentido, meta, limite_aviso, texto_meta, nota)
-# sentido "max": cumple si valor <= meta; "min": cumple si valor >= meta.
-# Entre la meta y el limite de aviso el estado es "degradado"; mas alla, "caido" (no cumple).
-SLA_INDICADORES = [
-    ("disponibilidad", "Disponibilidad (peor servicio)", "min(avg_over_time(openpulse_service_up[24h])) * 100",
-     "%", "min", 99.5, 99.0, "≥ 99,5 % mensual", "promedio de la ventana medida"),
-    ("latencia", "Tiempo de respuesta (peor servicio)", "max(openpulse_service_latency_ms)",
-     "ms", "max", 1000, 1500, "≤ 1000 ms", "medición actual"),
-    ("mos", "Calidad de voz (MOS)", "min(openpulse_voice_mos_score)",
-     "", "min", 4.0, 3.6, "≥ 4,0", "peor llamada activa"),
-    ("jitter", "Jitter de voz", "max(openpulse_voice_jitter_ms)",
-     "ms", "max", 30, 40, "≤ 30 ms", "peor llamada activa"),
-    ("perdida", "Pérdida de paquetes de voz", "max(openpulse_voice_loss_pct)",
-     "%", "max", 1, 2, "≤ 1 %", "peor llamada activa"),
-    ("llamadas", "Llamadas dentro de SLA", "min(openpulse_voice_sla_compliant_ratio)",
-     "%", "min", 95, 90, "≥ 95 %", "llamadas activas"),
-    ("chat", "Entrega de chat", 'openpulse_collab_kpi_ms{kpi="Chat (<=2s)"}',
-     "ms", "max", 2000, 2500, "≤ 2 s (p95)", "estimación a partir de la latencia HTTP"),
-    ("presencia", "Cambio de presencia", 'openpulse_collab_kpi_ms{kpi="Presencia (<=5s)"}',
-     "ms", "max", 5000, 6000, "≤ 5 s", "estimación a partir de la latencia HTTP"),
-    ("documentos", "Apertura de documentos", 'openpulse_collab_kpi_ms{kpi="Documentos Collabora (<=5s)"}',
-     "ms", "max", 5000, 6000, "≤ 5 s", "estimación a partir de la latencia HTTP"),
-]
-INDICADORES_VOZ = {"mos", "jitter", "perdida", "llamadas"}
-
-
-def _evaluar(valor, sentido, meta, aviso) -> str:
-    if valor is None:
-        return "wait"
-    if sentido == "max":
-        return "ok" if valor <= meta else ("degradado" if valor <= aviso else "caido")
-    return "ok" if valor >= meta else ("degradado" if valor >= aviso else "caido")
-
-
-async def _prom(cli: httpx.AsyncClient, consulta: str) -> list:
-    r = await cli.get(f"{PROMETHEUS_URL}/api/v1/query", params={"query": consulta})
-    r.raise_for_status()
-    return r.json()["data"]["result"]
-
-
-async def _prom_rango(cli: httpx.AsyncClient, consulta: str, segundos: int = 3600, paso: int = 60) -> list:
-    fin = time.time()
-    r = await cli.get(f"{PROMETHEUS_URL}/api/v1/query_range",
-                      params={"query": consulta, "start": fin - segundos, "end": fin, "step": paso})
-    r.raise_for_status()
-    return r.json()["data"]["result"]
-
-
-def _escalar(resultado: list):
-    """Primer valor numerico de una consulta instantanea, o None si no hay datos."""
-    for serie in resultado:
-        try:
-            v = float(serie["value"][1])
-        except (KeyError, IndexError, TypeError, ValueError):
-            continue
-        if v == v and abs(v) != float("inf"):  # descarta NaN e infinitos
-            return v
-    return None
-
-
-def _por_etiqueta(resultado: list, etiqueta: str) -> dict:
-    salida = {}
-    for serie in resultado:
-        try:
-            salida[serie["metric"][etiqueta]] = float(serie["value"][1])
-        except (KeyError, IndexError, TypeError, ValueError):
-            continue
-    return salida
-
-
-@app.get("/api/sla")
-async def sla(_: dict = Depends(usuario_actual)):
-    """Indicadores del SLA leidos de Prometheus y comparados con su meta, mas el resumen de seguridad."""
-    consultas = [c for _, _, c, *_ in SLA_INDICADORES] + [
-        "openpulse_service_up",
-        "openpulse_service_latency_ms",
-        "avg_over_time(openpulse_service_up[24h]) * 100",
-        "count_over_time(openpulse_service_up[24h])",
-        "openpulse_voice_calls_active",
-        "openpulse_security_fail2ban",
-        "openpulse_security_nft_dropped_packets",
-    ]
-    try:
-        async with httpx.AsyncClient(timeout=6) as cli:
-            res = await asyncio.gather(*[_prom(cli, c) for c in consultas],
-                                       _prom_rango(cli, "openpulse_service_latency_ms"))
-    except Exception as e:  # noqa: BLE001 - sin Prometheus no hay datos que comparar
-        raise HTTPException(502, f"No se pudo consultar Prometheus ({type(e).__name__})")
-    *instantaneas, serie_lat = res
-    n = len(SLA_INDICADORES)
-    up, lat, disp, muestras, activas, f2b, nft = instantaneas[n:]
-
-    indicadores = []
-    for (iid, nombre, _, unidad, sentido, meta, aviso, texto_meta, nota), r in zip(SLA_INDICADORES, instantaneas[:n]):
-        valor = _escalar(r)
-        if valor is not None:
-            valor = round(valor, 2 if iid in ("disponibilidad", "mos", "perdida") else 1)
-        else:
-            nota = "sin llamadas activas" if iid in INDICADORES_VOZ else "sin datos en Prometheus"
-        indicadores.append({"id": iid, "nombre": nombre, "valor": valor, "unidad": unidad, "meta": texto_meta,
-                            "estado": _evaluar(valor, sentido, meta, aviso), "nota": nota})
-
-    estado_up, ms_actual = _por_etiqueta(up, "servicio"), _por_etiqueta(lat, "servicio")
-    disp_24h, n_muestras = _por_etiqueta(disp, "servicio"), _por_etiqueta(muestras, "servicio")
-    servicios = [{"servicio": s, "activo": estado_up.get(s) == 1, "latencia_ms": round(ms_actual.get(s, 0), 1),
-                  "disponibilidad_pct": round(disp_24h[s], 2) if s in disp_24h else None}
-                 for s in sorted(set(estado_up) | set(disp_24h))]
-    latencia = {}
-    for serie in serie_lat:
-        nombre = serie.get("metric", {}).get("servicio")
-        if nombre:
-            latencia[nombre] = [[int(float(t)), round(float(v), 1)] for t, v in serie.get("values", [])]
-
-    return {
-        "hora": datetime.datetime.now().strftime("%H:%M:%S"),
-        "ventana_horas": round(max(n_muestras.values(), default=0) * SCRAPE_EXPORTADOR_S / 3600, 1),
-        "llamadas_activas": int(_escalar(activas) or 0),
-        "indicadores": indicadores,
-        "servicios": servicios,
-        "latencia": latencia,
-        "seguridad": {"fail2ban": {k: int(v) for k, v in _por_etiqueta(f2b, "dato").items()},
-                      "descartes": {k: int(v) for k, v in _por_etiqueta(nft, "regla").items()}},
-    }
+    ahora = datetime.datetime.now(datetime.timezone.utc)
+    return {"servicios": res, "hora": ahora.isoformat()}
 
 
 # ------------------------------------------------------------------ asistente IA (chat)

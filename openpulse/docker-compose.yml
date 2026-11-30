@@ -25,16 +25,19 @@ services:
   # Directorio central de identidades OpenLDAP (OpenLDAP Public License - OSI)
   openldap:
     image: osixia/openldap:1.5.0
+    hostname: openldap
     restart: unless-stopped
     environment:
       LDAP_ORGANISATION: "OpenPulse AI - Estudio Contable Andes"
       LDAP_DOMAIN: "openpulse.local"
+      LDAP_TLS_VERIFY_CLIENT: never
       LDAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD}
     ports:
       - "127.0.0.1:389:389"
     volumes:
       - ldap_data:/var/lib/ldap
       - ldap_config:/etc/ldap/slapd.d
+      - ldap_tls:/container/service/slapd/assets/certs
     networks:
       - openpulse_net
 
@@ -88,6 +91,7 @@ services:
     volumes:
       - kc_data:/opt/keycloak/data
       - ./keycloak/themes/openpulse:/opt/keycloak/themes/openpulse:ro
+      - ./caddy/ldap-trust:/opt/keycloak/conf/truststores/openpulse-ldap:ro
     networks:
       - openpulse_net
 
@@ -118,6 +122,8 @@ services:
     restart: unless-stopped
     cap_add:
       - NET_ADMIN
+    environment:
+      ASTERISK_HOST_IP: ${HOST_IP}
     ports:
       - "5070:5060/udp"
       - "5061:5061/tcp"
@@ -125,7 +131,20 @@ services:
       - "127.0.0.1:8089:8089/tcp"
       - "10000-10100:10000-10100/udp"
     volumes:
-      - ${ASTERISK_PJSIP_FILE:-./asterisk/conf/pjsip.conf}:/etc/asterisk/pjsip.conf
+      - type: bind
+        source: ${ASTERISK_PJSIP_FILE:-./asterisk/conf/generado/pjsip.base.conf}
+        target: /etc/asterisk/pjsip.conf
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./asterisk/conf/generado/voicemail.conf
+        target: /etc/asterisk/voicemail.conf
+        read_only: true
+        bind:
+          create_host_path: false
+      - ./asterisk/conf/generado/keys:/etc/asterisk/keys
+      - asterisk_voicemail:/var/spool/asterisk/voicemail
       - ./asterisk/conf/extensions.conf:/etc/asterisk/extensions.conf
       - ./asterisk/conf/rtp.conf:/etc/asterisk/rtp.conf
       - ./asterisk/conf/http.conf:/etc/asterisk/http.conf
@@ -162,10 +181,13 @@ services:
   uptime-kuma:
     image: louislam/uptime-kuma:1.23.15
     restart: unless-stopped
+    environment:
+      NODE_EXTRA_CA_CERTS: /app/openpulse-certs/caddy_root_ca.crt
     ports:
       - "3001:3001"
     volumes:
       - kuma_data:/app/data
+      - ./caddy:/app/openpulse-certs:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks:
       - openpulse_net
@@ -279,6 +301,8 @@ volumes:
   kc_data:
   ldap_data:
   ldap_config:
+  ldap_tls:
+  asterisk_voicemail:
   caddy_data:
   caddy_config:
   kuma_data:

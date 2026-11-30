@@ -6,7 +6,7 @@
   <title>OpenPulse AI · Portal</title>
   <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
   <script src="/static/theme.js"></script>
-  <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/app.css?v=20261129-ta3">
 </head>
 <body>
 <a class="skip-link" href="#workspace">Saltar al contenido</a>
@@ -33,7 +33,7 @@
     <div class="nav-title">Administración</div>
     <nav class="nav" aria-label="Administración">
       <a href="#operacion" data-p="operacion"><svg class="i" data-i="chart"></svg>Operación y SLA</a>
-      <a data-link="keycloak_cuenta" target="_blank" rel="noopener"><svg class="i" data-i="shield"></svg>Mi cuenta</a>
+      <a href="#cuenta" data-p="cuenta"><svg class="i" data-i="shield"></svg>Mi cuenta</a>
     </nav>
     <div class="side-foot">
       <a href="/" class="side-about"><svg class="i" data-i="globe"></svg>Acerca de OpenPulse</a>
@@ -96,6 +96,19 @@
           <a class="card tool" href="#asistente"><div class="ico o"><svg class="i" data-i="spark"></svg></div><svg class="i chev" data-i="chev"></svg><h4>Asistente IA</h4><p>Chat, transcripciones y actas</p></a>
         </div>
 
+        <div class="dashboard-charts">
+          <article class="card analytics-card">
+            <header><h3>Disponibilidad actual</h3><p>Resultado de la última comprobación</p></header>
+            <div class="availability-chart">
+              <div class="availability-ring" id="availabilityRing" aria-hidden="true"><strong id="availabilityValue">—</strong></div>
+              <ul class="chart-legend" id="availabilityLegend" aria-label="Servicios por estado"></ul>
+            </div>
+          </article>
+          <article class="card analytics-card">
+            <header><h3>Tiempo de respuesta</h3><p>Servicios disponibles · milisegundos</p></header>
+            <ul class="latency-chart" id="latencyChart" aria-label="Tiempo de respuesta por servicio"></ul>
+          </article>
+        </div>
         <div class="grid g-7-5" style="margin-top:16px">
           <div class="card">
             <div class="card-h"><div class="ico g"><svg class="i" data-i="users"></svg></div><div><h3>Equipo OpenPulse AI</h3><p>Directorio de extensiones</p></div><div class="sp"></div><a class="link" href="#telefonia">Ver directorio</a></div>
@@ -106,6 +119,31 @@
             <div id="estadoResumen"></div>
             <div class="row"><a class="link" href="#operacion">Ver operación y SLA</a></div>
           </div>
+        </div>
+      </section>
+
+      <!-- CUENTA -->
+      <section data-page="cuenta" class="hidden">
+        <h1 class="page">Mi cuenta</h1>
+        <p class="lead">Administra el correo y los métodos de acceso de tu cuenta de OpenPulse.</p>
+        <div class="account-settings">
+          <article class="card">
+            <div class="card-h"><div class="ico b"><svg class="i" data-i="msg"></svg></div><div><h3>Correo y recuperación</h3><p id="accountEmail">—</p></div></div>
+            <div class="card-b">
+              <p>Vincula una dirección de correo a la que tengas acceso. Cuando el servidor de correo esté configurado, podrás recuperar la contraseña desde la pantalla de inicio de sesión.</p>
+              <a class="btn" data-link="keycloak_cuenta"><svg class="i" data-i="edit"></svg>Vincular o cambiar correo</a>
+            </div>
+          </article>
+          <article class="card">
+            <div class="card-h"><div class="ico g"><svg class="i" data-i="shield"></svg></div><div><h3>Contraseña y verificación en dos pasos</h3><p>Gestionadas por Keycloak</p></div></div>
+            <div class="card-b">
+              <p>Puedes cambiar tu contraseña, añadir un autenticador o retirarlo. Keycloak puede solicitar que confirmes tu identidad.</p>
+              <div class="account-actions">
+                <a class="btn" data-link="keycloak_seguridad"><svg class="i" data-i="shield"></svg>Administrar acceso</a>
+                <button class="btn danger" id="disableMfa" type="button">Desactivar verificación en dos pasos</button>
+              </div>
+            </div>
+          </article>
         </div>
       </section>
 
@@ -120,10 +158,7 @@
               <input class="in" id="telNum" maxlength="4" pattern="[0-9]{3,4}" required aria-label="Extensión telefónica" placeholder="Extensión: 1001 a 1005, o 600 para la prueba de eco" inputmode="numeric" autocomplete="off">
               <button class="btn mint" id="telLlamar"><svg class="i" data-i="phone"></svg>Llamar</button>
             </form>
-            <details class="keypad-panel">
-              <summary>Mostrar teclado numérico</summary>
-              <div class="keypad" id="telTeclado" aria-label="Teclado numérico"></div>
-            </details>
+            <button class="btn keypad-launch" id="openKeypad" type="button" aria-haspopup="dialog"><svg class="i" data-i="grid"></svg>Ver teclado numérico</button>
             <p class="note" id="telNota" style="margin-top:12px">Tu extensión suena a la vez aquí y en Linphone: contesta donde prefieras. Si el portal no puede llamar, te ofrecerá abrir Linphone.</p>
           </div>
         </div>
@@ -131,7 +166,9 @@
           <div class="card">
             <div class="card-h"><div class="ico g"><svg class="i" data-i="users"></svg></div><div><h3>Directorio</h3><p>Extensiones 1001 a 1005</p></div></div>
             <div id="dirTel"></div>
-            <div class="row"><div class="av" style="background:#fff3e6;color:#d97706">600</div><div class="who"><b>Prueba de eco</b><span>Escucha tu propia voz: comprueba micrófono, audio y cifrado</span></div><button class="btn sm" data-llamar="600"><svg class="i" data-i="phone"></svg>Llamar</button></div>
+            <div class="row"><div class="ico o">600</div><div class="who"><b>Prueba de eco</b><span>Comprueba micrófono y audio</span></div><button class="btn sm" data-llamar="600"><svg class="i" data-i="phone"></svg>Llamar</button></div>
+            <div class="row"><div class="ico b">610</div><div class="who"><b>Grupo de llamada</b><span>Llama al grupo de OpenPulse</span></div><button class="btn sm" data-llamar="610"><svg class="i" data-i="phone"></svg>Llamar</button></div>
+            <div class="row"><div class="ico g">620</div><div class="who"><b>Consulta de buzón</b><span>Usa tu extensión y el PIN de voz</span></div><button class="btn sm" data-llamar="620"><svg class="i" data-i="phone"></svg>Llamar</button></div>
           </div>
           <div class="card">
             <div class="card-h"><div class="ico b"><svg class="i" data-i="shield"></svg></div><div><h3>También con Linphone</h3><p>Para el celular o el escritorio</p></div></div>
@@ -140,6 +177,10 @@
               <p class="note" style="margin-top:14px">Activa <b>SRTP</b> en <i>Preferencias → Llamadas → Cifrado de medios</i> y deja el códec <b>PCMU</b> habilitado. Linphone y el portal pueden estar conectados a la vez con la misma extensión.</p>
             </div>
           </div>
+        </div>
+        <div class="card phone-history">
+          <div class="card-h"><div class="ico b"><svg class="i" data-i="phone"></svg></div><div><h3>Llamadas recientes</h3><p>Solo llamadas gestionadas desde tu navegador</p></div></div>
+          <ul id="callHistory" class="call-history" aria-label="Llamadas recientes"></ul>
         </div>
       </section>
 
@@ -190,9 +231,12 @@
         <div data-tabp="chat" class="assistant-grid">
           <aside class="card conversation-list" aria-label="Historial del asistente">
             <button class="btn mint" type="button" id="chatClear"><svg class="i" data-i="plus"></svg>Nueva conversación</button>
-            <label class="f" for="chatSearch">Buscar conversaciones</label>
-            <input class="in" id="chatSearch" type="search" placeholder="Buscar por título" maxlength="100">
-            <ul id="chatHistory" aria-label="Conversaciones guardadas"></ul>
+            <button class="btn sm chat-history-toggle" type="button" id="chatHistoryToggle" aria-expanded="false" aria-controls="chatHistoryPanel"><svg class="i" data-i="msg"></svg>Historial</button>
+            <div class="history-panel" id="chatHistoryPanel">
+              <label class="f" for="chatSearch">Buscar conversaciones</label>
+              <input class="in" id="chatSearch" type="search" placeholder="Buscar por título" maxlength="100">
+              <ul id="chatHistory" aria-label="Conversaciones guardadas"></ul>
+            </div>
           </aside>
           <div class="card chat">
           <header class="chat-header">
@@ -204,12 +248,11 @@
               <button class="btn sm" id="chatDelete" type="button" aria-label="Eliminar conversación" title="Eliminar"><svg class="i" data-i="trash"></svg></button>
             </div>
           </header>
-          <p class="chat-scope">Conoce el directorio y cómo funciona OpenPulse. Usa datos de prueba en las demostraciones.</p>
           <div class="msgs" id="msgs" role="log" aria-label="Mensajes del asistente" aria-live="off">
             <div class="empty" id="chatEmpty">
               <div class="ico o"><svg class="i" data-i="spark"></svg></div>
-              <b>¿En qué te ayudo?</b>
-              <p>Pregunta por la plataforma, pide un borrador de correo o un resumen. Si no sé algo, te lo diré.</p>
+              <h3>¿En qué te ayudo?</h3>
+              <p>Pregunta sobre OpenPulse o prepara un borrador para tu equipo.</p>
             </div>
           </div>
           <div class="chips" id="chips">
@@ -218,10 +261,11 @@
             <button class="chip">¿Cómo reviso y publico un acta?</button>
           </div>
           <form class="composer" id="chatForm">
-            <textarea id="chatIn" maxlength="4000" aria-label="Mensaje al asistente" placeholder="Escribe tu mensaje… (Enter para enviar, Shift+Enter para nueva línea)" rows="1"></textarea>
+            <textarea id="chatIn" maxlength="4000" aria-label="Mensaje al asistente" placeholder="Escribe tu mensaje…" aria-describedby="chatHint" rows="1"></textarea>
 
             <button class="btn mint" id="chatSend"><svg class="i" data-i="send"></svg>Enviar</button>
           </form>
+          <p id="chatHint" class="chat-hint">Intro para enviar · Mayús + Intro para otra línea</p>
           <label id="chatExternalRow" class="chat-external" hidden><input type="checkbox" id="chatExternal"> Permitir proveedor externo para este envío</label>
           <p id="chatExternalNotice" class="chat-notice" hidden></p>
           <p id="chatStatus" class="chat-notice" role="status"></p>
@@ -308,47 +352,61 @@
           <a class="card tool" data-link="prometheus" target="_blank" rel="noopener"><div class="ico p"><svg class="i" data-i="grid"></svg></div><svg class="i chev" data-i="ext"></svg><h4>Prometheus</h4><p>Métricas y exportadores</p></a>
         </div>
         <div class="card" style="margin-top:16px">
-          <div class="card-h"><div class="ico g"><svg class="i" data-i="pulse"></svg></div><div><h3>Servicios</h3><p id="estadoHora">—</p></div><div class="sp"></div><button class="btn sm" data-refresh><svg class="i" data-i="refresh"></svg>Actualizar</button></div>
-          <div style="overflow-x:auto"><table class="t"><thead><tr><th>Servicio</th><th>Componente</th><th>Estado</th><th>Respuesta</th><th>Detalle</th></tr></thead><tbody id="estadoTabla"></tbody></table></div>
-        </div>
-        <h2 class="sec">Cumplimiento del SLA</h2>
-        <p class="sub" id="slaHora">Indicadores medidos por Prometheus y comparados con su meta.</p>
-        <div class="grid g3" id="slaIndicadores"></div>
-        <div class="grid g2" style="margin-top:16px">
-          <div class="card">
-            <div class="card-h"><div class="ico g"><svg class="i" data-i="pulse"></svg></div><div><h3>Disponibilidad por servicio</h3><p id="slaVentana">—</p></div></div>
-            <div class="viz" id="slaDisp"></div>
-          </div>
-          <div class="card">
-            <div class="card-h"><div class="ico b"><svg class="i" data-i="chart"></svg></div><div><h3>Latencia por servicio</h3><p>Última hora · meta ≤ 1000 ms</p></div></div>
-            <div class="viz" id="slaLat"></div>
-          </div>
-        </div>
-        <div class="card" style="margin-top:16px">
-          <div class="card-h"><div class="ico p"><svg class="i" data-i="shield"></svg></div><div><h3>Seguridad de la central</h3><p>fail2ban y nftables en Asterisk</p></div></div>
-          <div class="grid g4 viz" id="slaSeg"></div>
+          <div class="card-h service-header"><div class="ico g"><svg class="i" data-i="pulse"></svg></div><div><h3>Servicios</h3><p id="estadoHora" aria-live="polite">—</p></div><div class="service-actions"><button class="btn sm" data-refresh><svg class="i" data-i="refresh"></svg>Actualizar</button><button class="btn sm" id="exportServices" type="button" disabled><svg class="i" data-i="down"></svg>Descargar CSV</button></div></div>
+          <div class="service-table" tabindex="0" role="region" aria-label="Estado de los servicios"><table class="t"><thead><tr><th>Servicio</th><th>Componente</th><th>Estado</th><th>Respuesta</th><th>Detalle</th></tr></thead><tbody id="estadoTabla"></tbody></table></div>
         </div>
         <h2 class="sec">Metas del SLA</h2>
-        <p class="sub">Indicadores comprometidos con el cliente (ver Informe Final).</p>
-        <div class="grid g4">
-          <div class="card card-b"><b>Jitter de voz</b><p class="sub">≤ 30 ms</p></div>
-          <div class="card card-b"><b>Pérdida de paquetes</b><p class="sub">≤ 1 %</p></div>
-          <div class="card card-b"><b>Entrega de chat</b><p class="sub">≤ 2 s (p95)</p></div>
-          <div class="card card-b"><b>Cambio de presencia</b><p class="sub">≤ 5 s</p></div>
-          <div class="card card-b"><b>Apertura de documentos</b><p class="sub">≤ 5 s en Collabora</p></div>
-          <div class="card card-b"><b>Llamadas dentro de SLA</b><p class="sub">≥ 95 %</p></div>
-          <div class="card card-b"><b>Restauración (RTO)</b><p class="sub">≤ 4 h (meta)</p></div>
-          <div class="card card-b"><b>Marcado DSCP voz</b><p class="sub">EF (46)</p></div>
+        <p class="sub">El estado compara muestras disponibles con sus metas. Los indicadores pendientes aparecen como «Sin medición».</p>
+        <div class="grid g4 sla-goals">
+          <article class="card card-b" data-sla="voz" data-metrica="jitter"><b>Jitter de voz</b><strong>≤ 30 ms</strong><span class="pill wait">Sin medición</span></article>
+          <article class="card card-b" data-sla="voz" data-metrica="perdida"><b>Pérdida de paquetes</b><strong>≤ 1 %</strong><span class="pill wait">Sin medición</span></article>
+          <article class="card card-b" data-sla="voz" data-metrica="mos"><b>MOS estimado</b><strong>≥ 4,0</strong><span class="pill wait">Sin medición</span></article>
+          <article class="card card-b" data-sla="colaboracion"><b>Entrega de chat</b><strong>≤ 2 s <small>(p95)</small></strong><span class="pill wait">Sin medición en vivo</span></article>
+          <article class="card card-b" data-sla="colaboracion"><b>Cambio de presencia</b><strong>≤ 5 s</strong><span class="pill wait">Sin medición en vivo</span></article>
+          <article class="card card-b" data-sla="colaboracion"><b>Apertura de documentos</b><strong>≤ 5 s <small>en Collabora</small></strong><span class="pill wait">Sin medición</span></article>
+          <article class="card card-b" data-sla="voz" data-metrica="llamadas"><b>Llamadas dentro de SLA</b><strong>≥ 95 %</strong><span class="pill wait">Sin medición</span></article>
+          <article class="card card-b" data-sla="continuidad"><b>Restauración (RTO)</b><strong>≤ 4 h</strong><span class="pill wait">Sin medición</span></article>
+          <article class="card card-b" data-sla="voz" data-metrica="marcado"><b>Marcado DSCP voz</b><strong>EF (46)</strong><span class="pill wait">Sin lectura de configuración</span></article>
+        </div>
+        <h2 class="sec">Prometheus y seguridad</h2>
+        <p class="sub" id="monitorStatus" role="status">Últimos 30 minutos de los servicios instrumentados.</p>
+        <div class="dashboard-charts">
+          <article class="card analytics-card"><header><h3>Servicios disponibles</h3><p>Porcentaje de sondas disponibles en cada muestra</p></header><div id="promDisponibilidad"></div></article>
+          <article class="card analytics-card"><header><h3>Latencia promedio</h3><p>Solo sondas exitosas · milisegundos</p></header><div id="promLatencia"></div></article>
+        </div>
+        <div class="grid g-7-5 security-overview">
+          <article class="card card-b"><h3>IPs bloqueadas por fail2ban</h3><strong id="securityBanned">—</strong><p class="sub">Bloqueos activos de la central</p></article>
+          <article class="card card-b"><h3>Paquetes SIP descartados</h3><strong id="securityDropped">—</strong><p class="sub">Contador acumulado de las reglas activas</p></article>
         </div>
       </section>
     </main>
 
+    <dialog class="portal-dialog" id="keypadDialog" aria-labelledby="keypadTitle">
+      <header class="dialog-head">
+        <div class="ico g"><svg class="i" data-i="phone"></svg></div>
+        <div><h2 id="keypadTitle">Teclado telefónico</h2><p>Marca una extensión del equipo o 600 para probar el audio.</p></div>
+        <button class="btn sm dialog-close" id="closeKeypad" type="button" aria-label="Cerrar teclado">×</button>
+      </header>
+      <form id="keypadForm" class="keypad-form">
+        <label for="keypadNum">Extensión</label>
+        <input class="in keypad-number" id="keypadNum" maxlength="4" pattern="[0-9]{3,4}" required placeholder="600" inputmode="numeric" autocomplete="off">
+        <div class="keypad" id="telTeclado" aria-label="Teclado numérico"></div>
+        <button class="btn mint keypad-call" type="submit"><svg class="i" data-i="phone"></svg>Llamar</button>
+      </form>
+    </dialog>
+    <dialog class="portal-dialog" id="actionDialog" aria-labelledby="actionTitle" aria-describedby="actionText">
+      <form method="dialog">
+        <header class="dialog-head"><div><h2 id="actionTitle"></h2><p id="actionText"></p></div></header>
+        <div class="dialog-body" id="actionField" hidden><label for="actionValue">Nombre</label><input class="in" id="actionValue" maxlength="100"></div>
+        <div class="dialog-actions"><button class="btn" id="actionCancel" type="submit" value="cancel" formnovalidate>Cancelar</button><button class="btn mint" id="actionAccept" type="submit" value="accept">Aceptar</button></div>
+      </form>
+    </dialog>
     <div class="callbar hidden" id="callBar" role="dialog" aria-live="polite"></div>
     <audio id="remoteAudio" autoplay></audio>
     <footer class="foot"><b>OpenPulse AI</b><span>TEL139 · Ingeniería de Redes Unificadas · PUCP</span></footer>
   </div>
 </div>
 <script src="/static/vendor/jssip-3.10.1.min.js"></script>
-<script src="/static/app.js"></script>
+<script src="/static/app.js?v=20261129-ta3"></script>
 </body>
 </html>

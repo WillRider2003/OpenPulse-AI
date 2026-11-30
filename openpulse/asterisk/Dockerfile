@@ -3,6 +3,7 @@ FROM ubuntu:24.04
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     asterisk \
+    asterisk-core-sounds-en-wav \
     iproute2 \
     nftables \
     fail2ban \

@@ -65,6 +65,10 @@ Importa la CA pública generada en `caddy/caddy_root_ca.crt` solo en los equipos
 
 `bootstrap` aprovisiona instalaciones nuevas. Las credenciales iniciales se adjuntan únicamente al crear una cuenta. Las cuentas existentes se consultan por identificador exacto. La actualización del portal omite el aprovisionamiento y reutiliza el proyecto seleccionado. Con una instalación previa, la pantalla pública de acceso se actualiza al reconstruir el portal. Para aplicar también el tema de Keycloak, monta el tema en el contenedor del proyecto, recrea solo ese servicio con su mismo volumen y selecciona `openpulse` desde **Realm settings → Themes**. Mantén el contrato OIDC de la instalación previa al cambiar el proxy.
 
+## Telefonía IP y evidencias
+
+Para instalar o actualizar Asterisk desde macOS o Windows, sigue la [guía de Telefonía IP](docs/TELEFONIA_IP.md). Incluye el registro de Linphone con PJSIP, el grupo de llamada, el buzón, el procedimiento para medir llamadas al 600 y la captura de señalización en Wireshark.
+
 ## Pool del asistente
 
 `OLLAMA_MODEL` selecciona el modelo local para chat y actas. Una instalación nueva usa `qwen2.5:1.5b` para adaptarse a equipos con memoria limitada. Si puedes asignar más memoria a Docker, evalúa `qwen2.5:7b` con tu audio de prueba. Los proveedores adicionales se definen en `CHAT_API_POOL` como JSON en el archivo privado `.env`. Usa comillas simples alrededor de todo el valor. Cada URL OpenAI compatible debe terminar en su ruta base —habitualmente `/v1`— sin `/chat/completions`.

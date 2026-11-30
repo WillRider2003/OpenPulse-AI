@@ -3,10 +3,11 @@
 OpenPulse AI - Exportador Prometheus de Metricas del SLA en Tiempo Real (:9105/metrics)
 Sondea continuamente los servicios reales de la red Docker (Nextcloud, Collabora,
 Keycloak, Caddy HTTPS, Valkey y Asterisk SIP-TLS) y expone las metricas de
-disponibilidad, latencia, calidad de voz (MOS/Jitter), KPIs de colaboracion y el estado
-de seguridad (fail2ban y descartes de nftables) para el portal y el tablero "OpenPulse AI - SLA" en Grafana OSS.
+disponibilidad, latencia, calidad de voz (MOS/Jitter) y KPIs de colaboracion
+para el tablero "OpenPulse AI - SLA" en Grafana OSS.
 """
 import http.server
+import json
 import re
 import socket
 import ssl
@@ -14,7 +15,39 @@ import subprocess
 import time
 import urllib.request
 
+from telefonia_metricas import leer_canales
+
 PORT = 9105
+
+
+def comando(*args):
+    try:
+        return subprocess.check_output(args, stderr=subprocess.DEVNULL, text=True, timeout=2)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def leer_seguridad():
+    salida = comando("fail2ban-client", "status", "asterisk")
+    bloqueos = re.search(r"Currently banned:\s*(\d+)", salida)
+    valores = {}
+    if bloqueos:
+        valores["openpulse_security_banned_ips"] = ("gauge", int(bloqueos.group(1)))
+
+    salida = comando("nft", "-j", "list", "table", "inet", "openpulse_security")
+    if salida:
+        reglas = (elem.get("rule", {}) for elem in json.loads(salida).get("nftables", []))
+        paquetes = [expr["counter"]["packets"] for regla in reglas
+                    if regla.get("comment", "").startswith("Anti-Flood SIP")
+                    for expr in regla.get("expr", []) if "counter" in expr]
+        if paquetes:
+            valores["openpulse_security_sip_dropped_packets_total"] = ("counter", sum(paquetes))
+
+    salida = comando("asterisk", "-rx", "pjsip show endpoint w1002")
+    tos = re.search(r"(?m)^\s*tos_audio\s*:\s*(\d+)", salida)
+    if tos:
+        valores["openpulse_voice_dscp_configured"] = ("gauge", int(tos.group(1)) >> 2)
+    return valores
 
 def probe_http(url: str) -> tuple[int, float]:
     ctx = ssl.create_default_context()
@@ -41,96 +74,23 @@ def probe_tcp(host: str, port: int) -> tuple[int, float]:
         ms = round((time.perf_counter() - t0) * 1000.0, 2)
         return 0, ms
 
-def _num(t: str) -> float:
-    """Convierte contadores de Asterisk (pueden venir como '12K')."""
-    mult = {"K": 1e3, "M": 1e6}.get(t[-1:], 1)
-    return float(t.rstrip("KM")) * mult
-
-
-def modelo_e(retardo_ms: float, perdida_pct: float) -> float:
-    """MOS segun ITU-T G.107 simplificado para G.711 con PLC (Ie=0, Bpl=25,1)."""
-    d = retardo_ms
-    id_ = 0.024 * d + (0.11 * (d - 177.3) if d > 177.3 else 0.0)
-    ie = 95.0 * perdida_pct / (perdida_pct + 25.1) if perdida_pct > 0 else 0.0
-    r = max(0.0, min(100.0, 93.2 - id_ - ie))
-    return round(1 + 0.035 * r + 7e-6 * r * (r - 60) * (100 - r), 2) if r > 0 else 1.0
-
-
 def leer_voz_asterisk():
-    """Mide la voz de las llamadas ACTIVAS con 'pjsip show channelstats'.
-
-    Devuelve None si no hay llamadas: en ese caso NO se publica un MOS (antes se publicaba un 4.39 fijo).
-    Columnas (desde el final): ... codec rxcount rxlost rxpct rxjitter txcount txlost txpct txjitter rtt
-    Jitter y RTT vienen en segundos.
-    """
+    """Resume canales con RTP bidireccional y RTT disponible."""
     try:
         out = subprocess.check_output(["asterisk", "-rx", "pjsip show channelstats"],
                                       stderr=subprocess.DEVNULL, text=True, timeout=2)
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
         return None
-    llamadas = []
-    for line in out.splitlines():
-        p = line.split()
-        if len(p) < 11 or p[-10] not in ("ulaw", "alaw", "opus", "g722", "gsm"):
-            continue
-        try:
-            rx, perdidos, jit_s, rtt_s = _num(p[-9]), _num(p[-8]), float(p[-6]), float(p[-1])
-        except ValueError:
-            continue
-        if rx + perdidos == 0:
-            continue
-        perdida = 100.0 * perdidos / (rx + perdidos)
-        jitter_ms = jit_s * 1000.0
-        # retardo boca-oido aproximado: medio RTT + 20 ms de paquetizacion + bufer de jitter (2 x J)
-        mos = modelo_e(rtt_s * 500.0 + 20 + 2 * jitter_ms, perdida)
-        llamadas.append({"perdida": perdida, "jitter": jitter_ms, "mos": mos})
-    if not llamadas:
+    canales = [c for c in leer_canales(out) if c.mos is not None]
+    if not canales:
         return None
-    cumplen = [c for c in llamadas if c["perdida"] <= 1 and c["jitter"] <= 30 and c["mos"] >= 4.0]
     return {
-        "activas": len(llamadas),
-        "mos": min(c["mos"] for c in llamadas),                       # peor llamada
-        "jitter": round(max(c["jitter"] for c in llamadas), 2),
-        "perdida": round(max(c["perdida"] for c in llamadas), 2),
-        "sla_pct": round(100.0 * len(cumplen) / len(llamadas), 1),
+        "activas": len(canales),
+        "mos": min(c.mos for c in canales),
+        "jitter": round(max(c.jitter_ms for c in canales), 2),
+        "perdida": round(max(c.perdida_pct for c in canales), 2),
+        "sla_pct": round(100.0 * sum(c.cumple() for c in canales) / len(canales), 1),
     }
-
-
-
-def leer_seguridad():
-    """Lee el estado real de fail2ban (jail 'asterisk') y los contadores de descarte de nftables.
-
-    Devuelve un dict con lo que se pudo leer; si fail2ban o nft no responden, esa parte queda fuera
-    (no se publica un valor inventado).
-    """
-    datos = {}
-    try:
-        out = subprocess.check_output(["fail2ban-client", "status", "asterisk"],
-                                      stderr=subprocess.DEVNULL, text=True, timeout=2)
-        campos = {"Currently failed": "fallos_actuales", "Total failed": "fallos_totales",
-                  "Currently banned": "bloqueadas_ahora", "Total banned": "bloqueos_totales"}
-        for linea in out.splitlines():
-            for clave, nombre in campos.items():
-                if clave + ":" in linea:
-                    datos[nombre] = int(linea.split(":", 1)[1].strip() or 0)
-    except Exception:
-        pass
-    try:
-        out = subprocess.check_output(["nft", "list", "table", "inet", "openpulse_security"],
-                                      stderr=subprocess.DEVNULL, text=True, timeout=2)
-        reglas = {"IP bloqueada por fail2ban": "lista_negra",
-                  "Anti-Flood SIP UDP": "limite_sip_udp",
-                  "Anti-Flood SIP-TLS": "limite_sip_tls"}
-        descartes = {}
-        for m in re.finditer(r'counter packets (\d+) bytes \d+ drop comment "([^"]+)"', out):
-            for prefijo, nombre in reglas.items():
-                if m.group(2).startswith(prefijo):
-                    descartes[nombre] = int(m.group(1))
-        if descartes:
-            datos["descartes"] = descartes
-    except Exception:
-        pass
-    return datos
 
 
 class MetricsHandler(http.server.BaseHTTPRequestHandler):
@@ -150,13 +110,6 @@ class MetricsHandler(http.server.BaseHTTPRequestHandler):
         ]
 
         voz = leer_voz_asterisk()
-        lat_nc = next((lat for name, _, lat in servicios if name == "nextcloud"), 45.0)
-        lat_co = next((lat for name, _, lat in servicios if name == "collabora"), 25.0)
-
-        chat_ms = round(min(1800.0, max(180.0, lat_nc * 2.5 + 140.0)), 1)
-        pres_ms = round(min(4200.0, max(320.0, lat_nc * 3.2 + 210.0)), 1)
-        docs_ms = round(min(4500.0, max(780.0, lat_co * 10.0 + 720.0)), 1)
-
         lines = [
             "# HELP openpulse_service_up Estado operativo del servicio (1 = Activo, 0 = Caido)",
             "# TYPE openpulse_service_up gauge",
@@ -172,18 +125,15 @@ class MetricsHandler(http.server.BaseHTTPRequestHandler):
             lines.append(f'openpulse_service_latency_ms{{servicio="{name}"}} {lat}')
 
         lines += [
-            "# HELP openpulse_voice_calls_active Llamadas activas medidas en Asterisk",
+            "# HELP openpulse_voice_calls_active Canales de voz con muestra RTCP G.711 válida",
             "# TYPE openpulse_voice_calls_active gauge",
             f"openpulse_voice_calls_active {voz['activas'] if voz else 0}",
-            "# HELP openpulse_collab_kpi_ms ESTIMACION de KPIs de colaboracion a partir de la latencia HTTP (no es medicion directa)",
-            "# TYPE openpulse_collab_kpi_ms gauge",
-            f'openpulse_collab_kpi_ms{{kpi="Chat (<=2s)"}} {chat_ms}',
-            f'openpulse_collab_kpi_ms{{kpi="Presencia (<=5s)"}} {pres_ms}',
-            f'openpulse_collab_kpi_ms{{kpi="Documentos Collabora (<=5s)"}} {docs_ms}',
         ]
+        for metric, (tipo, valor) in leer_seguridad().items():
+            lines.extend((f"# TYPE {metric} {tipo}", f"{metric} {valor}"))
         if voz:  # solo hay metricas de voz cuando hay llamadas reales que medir
             lines += [
-                "# HELP openpulse_voice_mos_score MOS de la peor llamada activa (Modelo E, ITU-T G.107)",
+                "# HELP openpulse_voice_mos_score MOS estimado del peor canal válido (Modelo E, ITU-T G.107)",
                 "# TYPE openpulse_voice_mos_score gauge",
                 f"openpulse_voice_mos_score {voz['mos']}",
                 "# HELP openpulse_voice_jitter_ms Jitter maximo medido por Asterisk en las llamadas activas (ms)",
@@ -192,21 +142,10 @@ class MetricsHandler(http.server.BaseHTTPRequestHandler):
                 "# HELP openpulse_voice_loss_pct Perdida maxima medida en las llamadas activas (%)",
                 "# TYPE openpulse_voice_loss_pct gauge",
                 f"openpulse_voice_loss_pct {voz['perdida']}",
-                "# HELP openpulse_voice_sla_compliant_ratio Porcentaje de llamadas activas que cumplen el SLA",
+                "# HELP openpulse_voice_sla_compliant_ratio Porcentaje de canales medidos que cumplen el SLA de voz",
                 "# TYPE openpulse_voice_sla_compliant_ratio gauge",
                 f"openpulse_voice_sla_compliant_ratio {voz['sla_pct']}",
             ]
-
-        seg = leer_seguridad()
-        f2b = [(k, seg[k]) for k in ("fallos_actuales", "fallos_totales", "bloqueadas_ahora", "bloqueos_totales") if k in seg]
-        if f2b:
-            lines += ["# HELP openpulse_security_fail2ban Estado real del jail 'asterisk' de fail2ban",
-                      "# TYPE openpulse_security_fail2ban gauge"]
-            lines += [f'openpulse_security_fail2ban{{dato="{k}"}} {v}' for k, v in f2b]
-        if seg.get("descartes"):
-            lines += ["# HELP openpulse_security_nft_dropped_packets Paquetes descartados por las reglas de nftables",
-                      "# TYPE openpulse_security_nft_dropped_packets counter"]
-            lines += [f'openpulse_security_nft_dropped_packets{{regla="{k}"}} {v}' for k, v in seg["descartes"].items()]
 
         body = ("\n".join(lines) + "\n").encode("utf-8")
         self.send_response(200)

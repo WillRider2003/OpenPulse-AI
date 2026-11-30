@@ -22,6 +22,7 @@ const ICONOS = {
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>',
   send: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
   upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>',
+  down: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
   chev: '<path d="m9 18 6-6-6-6"/>',
@@ -35,7 +36,7 @@ const ICONOS = {
   mail: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
 };
 const PALETA = [["#e6f7f0", "#0f8a5f"], ["#e8f0fe", "#2563eb"], ["#f1ecfe", "#7c3aed"], ["#fff3e6", "#d97706"], ["#fdecef", "#be123c"]];
-const PAGINAS = { resumen: "Resumen", telefonia: "Telefonía", "chat-video": "Chat y video", nube: "Nube privada", asistente: "Asistente IA", operacion: "Operación y SLA", actas: "Actas de reunión" };
+const PAGINAS = { resumen: "Resumen", telefonia: "Telefonía", "chat-video": "Chat y video", nube: "Nube privada", asistente: "Asistente IA", operacion: "Operación y SLA", actas: "Actas de reunión", cuenta: "Mi cuenta" };
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -56,14 +57,60 @@ async function errorApi(r) {
 
 async function api(ruta, opciones = {}) {
   const r = await fetch(ruta, { credentials: "same-origin", ...opciones });
-  if (r.status === 401) { mostrarGate(); throw new Error("Sesión expirada"); }
+  if (r.status === 401) { salirDelPortal(); throw new Error("Sesión expirada"); }
   const tipo = r.headers.get("content-type") || "";
   if (!r.ok) throw new Error(await errorApi(r));
   return tipo.includes("json") ? await r.json() : await r.text();
 }
 
 /* ------------------------------------------------------------------ estado global */
-const S = { yo: null, cfg: null, acta: null, presencia: {} };
+const S = { yo: null, cfg: null, acta: null, presencia: {}, estado: null };
+
+const avisoSesion = "openpulse-cierre-sesion";
+function ocultarPortal() {
+  document.documentElement.classList.add("sesion-oculta");
+}
+
+function salirDelPortal() {
+  ocultarPortal();
+  location.replace("/");
+}
+
+window.addEventListener("pagehide", () => { if (S.yo?.requiere_login) ocultarPortal(); });
+window.addEventListener("pageshow", async (event) => {
+  if (!event.persisted) return;
+  try {
+    const response = await fetch("/api/yo", { cache: "no-store", credentials: "same-origin" });
+    const yo = response.ok ? await response.json() : null;
+    if (!yo?.autenticado || yo.csrf !== S.yo?.csrf) return salirDelPortal();
+    document.documentElement.classList.remove("sesion-oculta");
+  } catch (_) { salirDelPortal(); }
+});
+window.addEventListener("storage", (event) => {
+  if (event.key === avisoSesion && event.newValue) salirDelPortal();
+});
+
+function dialogo({ titulo, texto, aceptar = "Aceptar", valor, soloAviso = false }) {
+  const ventana = $("#actionDialog");
+  if (ventana.open) return Promise.resolve(null);
+  const campo = $("#actionValue");
+  const pideTexto = valor !== undefined;
+  $("#actionTitle").textContent = titulo;
+  $("#actionText").textContent = texto;
+  $("#actionAccept").textContent = aceptar;
+  $("#actionCancel").hidden = soloAviso;
+  $("#actionField").hidden = !pideTexto;
+  campo.value = valor ?? "";
+  campo.required = pideTexto;
+  ventana.returnValue = "";
+  return new Promise((resolve) => {
+    ventana.addEventListener("close", () => {
+      resolve(ventana.returnValue === "accept" ? (pideTexto ? campo.value.trim() : true) : null);
+    }, { once: true });
+    ventana.showModal();
+    if (pideTexto) { campo.focus(); campo.select(); }
+  });
+}
 
 /* ------------------------------------------------------------------ navegacion */
 function menuAbierto(abierto) {
@@ -74,7 +121,7 @@ function menuAbierto(abierto) {
 
 function ir() {
   const p = location.hash.slice(1) || "resumen";
-  const pagina = PAGINAS[p] ? p : "resumen";
+  const pagina = Object.hasOwn(PAGINAS, p) ? p : "resumen";
   if (!S.cfg) return;
   const vista = pagina === "actas" ? "asistente" : pagina;
   $$("[data-page]").forEach((s) => s.classList.toggle("hidden", s.dataset.page !== vista));
@@ -87,7 +134,8 @@ function ir() {
   $("#crumb").textContent = PAGINAS[pagina];
   menuAbierto(false);
   if (pagina === "operacion" || pagina === "resumen") cargarEstado();
-  if (pagina === "operacion") cargarSla();
+  if (pagina === "operacion") cargarMonitoreo();
+  if (pagina === "telefonia") cargarLlamadas();
   if (pagina === "resumen" || pagina === "telefonia" || pagina === "chat-video") cargarPresencia();
   if (pagina === "chat-video") cargarReunionesHoy();
   window.scrollTo(0, 0);
@@ -137,22 +185,35 @@ async function iniciar() {
         ${icon("chev")}
       </button>
       <div class="user-dropdown hidden" id="userMenu">
-        <a class="account-link" href="${esc(S.cfg.enlaces.keycloak_cuenta || "#")}"
-          target="_blank" rel="noopener noreferrer">
+        <a class="account-link" href="#cuenta">
           ${icon("users")}
-          <span>Mi cuenta de Keycloak</span>
-          ${icon("ext")}
+          <span>Mi cuenta</span>
         </a>
         ${S.yo.requiere_login ? `
-          <a class="logout-link" href="/auth/logout">
-            ${icon("logout")}
-            <span>Cerrar sesión</span>
-          </a>
+          <form id="logoutForm" action="/auth/logout" method="post">
+            <input type="hidden" name="csrf" value="${esc(S.yo.csrf)}">
+            <button type="submit" class="logout-link">${icon("logout")}Cerrar sesión</button>
+          </form>
         ` : ""}
       </div>
     </div>`;
   const userBtn = $("#userMenuBtn");
   const userMenu = $("#userMenu");
+  $("#logoutForm")?.addEventListener("submit", () => {
+    ocultarPortal();
+    try { localStorage.setItem(avisoSesion, String(Date.now())); } catch (_) { /* la sesión se revoca en el servidor */ }
+    T.ua?.stop();
+  });
+
+  const correo = u.email && !u.email.endsWith(".example") ? u.email : "";
+  $("#accountEmail").textContent = correo ? `${correo} · ${u.email_verificado ? "Verificado" : "Sin verificar"}` : "Sin correo de recuperación vinculado";
+  $("#disableMfa").disabled = !S.yo.requiere_login;
+  $("#disableMfa").onclick = async () => {
+    if (await dialogo({ titulo: "Desactivar verificación en dos pasos", aceptar: "Abrir configuración",
+      texto: "En Keycloak, abre Autenticador y elige Eliminar. Keycloak puede pedirte que confirmes tu identidad. Tu cuenta quedará protegida solo por la contraseña si retiras el único autenticador." })) {
+      location.assign(S.cfg.enlaces.keycloak_seguridad);
+    }
+  };
 
   userBtn.onclick = () => {
     const abierto = userBtn.getAttribute("aria-expanded") === "true";
@@ -178,38 +239,63 @@ async function iniciar() {
     const b = e.target.closest("[data-llamar]");
     if (b) { e.preventDefault(); marcar(b.dataset.llamar); }
   });
-  const numero = $("#telNum");
-  const teclado = $("#telTeclado");
-  const extensiones = new Set([S.cfg.sip.eco, ...S.cfg.equipo.map((persona) => persona.ext)]);
-  numero.oninput = () => numero.setCustomValidity("");
-  for (const valor of ["1","2","3","4","5","6","7","8","9","", "0", "⌫"]) {
-    const tecla = document.createElement("button");
-    tecla.className = "btn";
-    tecla.type = "button";
-    tecla.textContent = valor;
-    if (!valor) { tecla.disabled = true; tecla.hidden = true; }
-    if (valor === "⌫") tecla.setAttribute("aria-label","Borrar último dígito");
-    tecla.onclick = () => {
-      numero.value = valor === "⌫" ? numero.value.slice(0,-1) : (numero.value + valor).slice(0,4);
-      numero.setCustomValidity("");
-    };
-    teclado.append(tecla);
-  }
-  $("#telForm").onsubmit = (e) => {
-    e.preventDefault();
-    const n = numero.value.trim();
-    numero.setCustomValidity(extensiones.has(n) ? "" : "Elige una extensión del directorio o 600 para eco.");
-    if (numero.reportValidity()) marcar(n);
-  };
+  prepararTeclado();
   iniciarTelefono();
   iniciarTalk();
-  $$("[data-refresh]").forEach((b) => { b.onclick = () => { cargarEstado(); if (location.hash === "#operacion") cargarSla(); }; });
+  $$("[data-refresh]").forEach((b) => { b.onclick = () => {
+    cargarEstado();
+    if (location.hash === "#operacion") cargarMonitoreo();
+  }; });
+  $("#exportServices").onclick = exportarServicios;
   iniciarChat();
   iniciarActas();
   $$(".tabs button").forEach((b) => { b.onclick = () => { location.hash = b.dataset.tab === "actas" ? "#actas" : "#asistente"; }; });
   window.addEventListener("hashchange", ir);
   ir();
-  setInterval(() => { if (!document.hidden && ["", "#resumen", "#operacion"].includes(location.hash)) { cargarEstado(); if (location.hash === "#operacion") cargarSla(); } }, 30000);
+  setInterval(() => {
+    if (document.hidden) return;
+    if (["", "#resumen", "#operacion"].includes(location.hash)) cargarEstado();
+    if (location.hash === "#operacion") cargarMonitoreo();
+  }, 30000);
+}
+
+function prepararTeclado() {
+  const principal = $("#telNum");
+  const destino = $("#keypadNum");
+  const ventana = $("#keypadDialog");
+  const extensiones = new Set([S.cfg.sip.eco, S.cfg.sip.grupo, S.cfg.sip.buzon, ...S.cfg.equipo.map((persona) => persona.ext)]);
+  $("#openKeypad").onclick = () => {
+    destino.value = principal.value;
+    destino.setCustomValidity("");
+    ventana.showModal();
+    destino.focus();
+  };
+  $("#closeKeypad").onclick = () => ventana.close();
+  for (const valor of "1234567890⌫") {
+    const tecla = document.createElement("button");
+    tecla.className = "btn";
+    tecla.type = "button";
+    tecla.textContent = valor;
+    if (valor === "⌫") tecla.setAttribute("aria-label", "Borrar último dígito");
+    tecla.onclick = () => {
+      destino.value = valor === "⌫" ? destino.value.slice(0, -1) : (destino.value + valor).slice(0, 4);
+      destino.setCustomValidity("");
+    };
+    $("#telTeclado").append(tecla);
+  }
+  for (const [formulario, campo] of [["#telForm", principal], ["#keypadForm", destino]]) {
+    campo.oninput = () => { campo.value = campo.value.replace(/\D/g, ""); campo.setCustomValidity(""); };
+    $(formulario).onsubmit = (event) => {
+      event.preventDefault();
+      const numero = campo.value;
+      campo.setCustomValidity(extensiones.has(numero) ? "" : "Elige una extensión del directorio, 600 para eco, 610 para grupo o 620 para buzón.");
+      if (!campo.reportValidity()) return;
+      principal.value = numero;
+      principal.setCustomValidity("");
+      if (ventana.open) ventana.close();
+      marcar(numero);
+    };
+  }
 }
 
 const sip = (ext) => `sip:${ext}@${S.cfg.host}`;
@@ -248,96 +334,128 @@ function tab(nombre) {
 
 /* ------------------------------------------------------------------ estado de servicios */
 const TXT_ESTADO = { ok: "Disponible", degradado: "Degradado", caido: "Sin respuesta" };
+const notaServicio = (nota) => ({ ConnectError: "No se pudo conectar", ConnectTimeout: "Tiempo de conexión agotado",
+  ReadTimeout: "Tiempo de espera agotado", OSError: "Conexión no disponible" })[nota] || nota;
+let ultimaConsulta = 0;
 async function cargarEstado() {
   if (!S.cfg) return;
+  const consulta = ++ultimaConsulta;
   let d;
   try { d = await api("/api/estado"); } catch (e) {
-    $("#estadoHora").textContent = e.message;
+    if (consulta === ultimaConsulta) $("#estadoHora").textContent = e.message;
     return;
   }
+  if (consulta !== ultimaConsulta) return;
+  S.estado = d;
+  $("#exportServices").disabled = false;
   $("#kpiServicios").textContent = `${d.servicios.filter((s) => s.estado === "ok").length}/${d.servicios.length}`;
   const clave = ["nextcloud", "asterisk", "ollama", "whisper"];
   const ico = { nextcloud: "cloud", asterisk: "phone", ollama: "spark", whisper: "mic" };
   $("#estadoResumen").innerHTML = d.servicios.filter((s) => clave.includes(s.id)).map((s) => `
     <div class="row"><div class="ico g">${icon(ico[s.id])}</div>
-      <div class="who"><b>${esc(s.nombre)}</b><span>${esc(s.detalle)}${s.nota ? " · " + esc(s.nota) : ""}</span></div>
+      <div class="who"><b>${esc(s.nombre)}</b><span>${esc(s.detalle)}${s.nota ? " · " + esc(notaServicio(s.nota)) : ""}</span></div>
       <span class="pill ${s.estado}">${TXT_ESTADO[s.estado]}</span></div>`).join("");
   $("#estadoTabla").innerHTML = d.servicios.map((s) => `
     <tr><td><b>${esc(s.nombre)}</b></td><td>${esc(s.detalle)}</td><td><span class="pill ${s.estado}">${TXT_ESTADO[s.estado]}</span></td>
-    <td style="font-family:var(--mono)">${s.ms} ms</td><td class="crumbs">${esc(s.nota)}</td></tr>`).join("");
-  $("#estadoHora").textContent = `Última comprobación: ${new Date().toLocaleTimeString("es-PE")}`;
+    <td class="latency-cell">${s.estado === "caido" ? "—" : `${Number(s.ms)} ms`}</td><td class="crumbs">${esc(notaServicio(s.nota))}</td></tr>`).join("");
+  $("#estadoHora").textContent = `Última comprobación: ${new Date(d.hora).toLocaleTimeString("es-PE")}`;
+  pintarGraficos(d.servicios);
 }
 
-/* ------------------------------------------------------------------ cumplimiento del SLA (Prometheus) */
-const TXT_SLA = { ok: "Cumple", degradado: "Cerca del límite", caido: "No cumple", wait: "Sin datos" };
-const num = (v, d = 1) => Number(v).toLocaleString("es", { maximumFractionDigits: d });
-const hhmm = (t) => new Date(t * 1000).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" });
-async function cargarSla() {
-  if (!S.cfg || !$("#slaIndicadores")) return;
-  let d;
-  try { d = await api("/api/sla"); } catch (e) {
-    $("#slaHora").textContent = e.message;
+function pintarGraficos(servicios) {
+  const estados = ["ok", "degradado", "caido"];
+  const conteos = estados.map((estado) => servicios.filter((servicio) => servicio.estado === estado).length);
+  const total = servicios.length;
+  const proporcion = (valor) => total ? 100 * valor / total : 0;
+  const anillo = $("#availabilityRing");
+  anillo.style.setProperty("--available", `${proporcion(conteos[0])}%`);
+  anillo.style.setProperty("--reachable", `${proporcion(conteos[0] + conteos[1])}%`);
+  anillo.classList.toggle("has-data", total > 0);
+  $("#availabilityValue").textContent = total ? `${Math.round(proporcion(conteos[0]))}%` : "—";
+  $("#availabilityLegend").innerHTML = estados.map((estado, i) =>
+    `<li class="${estado}"><span class="legend-dot"></span><span>${TXT_ESTADO[estado]}</span><b>${conteos[i]}</b></li>`).join("");
+
+  const resultados = servicios.filter((s) => s.estado === "ok" && Number.isFinite(s.ms))
+    .sort((a, b) => b.ms - a.ms);
+  const maximo = resultados[0]?.ms || 1;
+  $("#latencyChart").innerHTML = resultados.map((s) => `<li><span>${esc(s.nombre)}</span>
+    <span class="latency-track" aria-hidden="true"><span style="width:${Math.max(0, s.ms * 100 / maximo)}%"></span></span>
+    <b>${s.ms} ms</b></li>`).join("") || '<li class="sub">Aún no hay servicios disponibles.</li>';
+}
+
+function exportarServicios() {
+  if (!S.estado) return;
+  const celda = (value) => {
+    const text = String(value ?? "");
+    const seguro = typeof value !== "number" && /^[\s\uFEFF]*[=+@-]/.test(text) ? "'" + text : text;
+    return `"${seguro.replace(/"/g, '""')}"`;
+  };
+  const columnas = ["Comprobación (UTC)", "Servicio", "Componente", "Estado", "Respuesta (ms)", "Detalle"];
+  const filas = S.estado.servicios.map((s) => [S.estado.hora, s.nombre, s.detalle, TXT_ESTADO[s.estado],
+    s.estado === "caido" ? "" : s.ms, notaServicio(s.nota)]);
+  const csv = [columnas, ...filas].map((linea) => linea.map(celda).join(";")).join("\r\n");
+  const url = URL.createObjectURL(new Blob(["\uFEFF", csv, "\r\n"], { type: "text/csv;charset=utf-8" }));
+  const descarga = document.createElement("a");
+  descarga.href = url;
+  descarga.download = `openpulse-servicios-${S.estado.hora.slice(0, 10)}.csv`;
+  descarga.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+const METAS_PROMETHEUS = {
+  jitter: [value => value <= 30, " ms"], perdida: [value => value <= 1, " %"],
+  mos: [value => value >= 4, ""], llamadas: [value => value >= 95, " %"],
+  marcado: [value => value === 46, ""],
+};
+const decimalEs = new Intl.NumberFormat("es-PE", { maximumFractionDigits: 2 });
+
+function pintarSerie(contenedor, puntos, unidad, techo) {
+  if (!puntos?.length) {
+    contenedor.textContent = "Sin series disponibles";
     return;
   }
-  $("#slaHora").textContent = `Medido por Prometheus · ${d.llamadas_activas} llamada(s) activa(s) · actualizado ${new Date().toLocaleTimeString("es-PE")}`;
-  $("#slaIndicadores").innerHTML = d.indicadores.map((i) => `
-    <div class="card card-b sla-ind">
-      <div class="sla-top"><b>${esc(i.nombre)}</b><span class="pill ${i.estado}">${TXT_SLA[i.estado]}</span></div>
-      <div class="sla-val">${i.valor === null ? "—" : `${num(i.valor, 2)}${i.unidad ? " " + esc(i.unidad) : ""}`}</div>
-      <p class="sub">Meta ${esc(i.meta)} · ${esc(i.nota)}</p>
-    </div>`).join("");
+  const ultimo = puntos.at(-1)[1];
+  const alto = techo ?? Math.max(1, ...puntos.map(([, valor]) => valor));
+  const inicio = puntos[0][0];
+  const lapso = Math.max(1, puntos.at(-1)[0] - inicio);
+  const linea = puntos.map(([tiempo, valor]) => `${(8 + 304 * (tiempo - inicio) / lapso).toFixed(1)},${(74 - 65 * valor / alto).toFixed(1)}`).join(" ");
+  contenedor.innerHTML = `<strong>${decimalEs.format(ultimo)}${unidad}</strong><svg class="prom-chart" viewBox="0 0 320 82" aria-hidden="true">
+    <path d="M8 74H312M8 42H312M8 9H312"/><polyline points="${linea}"/></svg>
+    <div class="prom-axis"><span>Hace hasta 30 min</span><span>Última muestra</span></div>`;
+}
 
-  // Disponibilidad: puntos sobre una escala 95-100 % con la meta (99,5 %) marcada; no son barras, asi que
-  // la escala recortada no exagera longitudes.
-  const ESC_MIN = 95;
-  const pos = (p) => Math.max(0, Math.min(100, (p - ESC_MIN) / (100 - ESC_MIN) * 100));
-  $("#slaVentana").textContent = `Ventana medida: ${num(d.ventana_horas)} h (máx. 24 h) · meta ≥ 99,5 %`;
-  const disp = d.servicios.filter((s) => s.disponibilidad_pct !== null);
-  $("#slaDisp").innerHTML = disp.length ? `
-    <div class="dot-axis"><span></span><span class="axis-scale"><i style="left:0">95 %</i><i style="left:${pos(99.5)}%">meta 99,5 % ┆</i></span><span></span></div>
-    ${disp.map((s) => `
-    <div class="dot-row" title="${esc(s.servicio)}: ${num(s.disponibilidad_pct, 2)} % disponible">
-      <span class="dot-lbl">${esc(s.servicio)}</span>
-      <span class="dot-track"><i class="dot-meta" style="left:${pos(99.5)}%"></i><i class="dot" style="left:${pos(s.disponibilidad_pct)}%"></i></span>
-      <span class="dot-val">${num(s.disponibilidad_pct, 2)} %</span>
-    </div>`).join("")}` : `<p class="sub">Sin datos de disponibilidad en Prometheus.</p>`;
-
-  // Latencia: un minigrafico por servicio (mismo color; el nombre identifica la serie)
-  const series = Object.entries(d.latencia).sort(([a], [b]) => a.localeCompare(b));
-  $("#slaLat").innerHTML = series.length ? series.map(([nombre, pts]) => {
-    if (!pts.length) return "";
-    const W = 300, H = 44, P = 3;
-    const t0 = pts[0][0], t1 = pts[pts.length - 1][0] || t0 + 1;
-    const vmax = Math.max(...pts.map((p) => p[1]), 1) * 1.15;
-    const x = (t) => P + (t - t0) / Math.max(1, t1 - t0) * (W - 2 * P);
-    const y = (v) => H - P - v / vmax * (H - 2 * P);
-    const linea = pts.map((p) => `${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join(" ");
-    const meta = vmax > 1000 ? `<line class="spark-meta" x1="${P}" x2="${W - P}" y1="${y(1000)}" y2="${y(1000)}"/>` : "";
-    const paso = (W - 2 * P) / pts.length;
-    const zonas = pts.map((p) => `<rect x="${(x(p[0]) - paso / 2).toFixed(1)}" y="0" width="${paso.toFixed(1)}" height="${H}"><title>${esc(nombre)} · ${hhmm(p[0])} · ${num(p[1])} ms</title></rect>`).join("");
-    const ult = pts[pts.length - 1][1], mx = Math.max(...pts.map((p) => p[1]));
-    return `<div class="spark-row">
-      <span class="dot-lbl">${esc(nombre)}</span>
-      <svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Latencia de ${esc(nombre)}: actual ${num(ult)} ms, máxima ${num(mx)} ms">${meta}<polyline points="${linea}"/><g class="spark-hit">${zonas}</g></svg>
-      <span class="dot-val">${num(ult)} ms<small>máx. ${num(mx)}</small></span>
-    </div>`;
-  }).join("") : `<p class="sub">Sin datos de latencia en Prometheus.</p>`;
-
-  // Seguridad: estado real de fail2ban y descartes de nftables
-  const f = d.seguridad.fail2ban, x = d.seguridad.descartes;
-  const total = Object.values(x).reduce((a, b) => a + b, 0);
-  const tile = (titulo, valor, detalle) => `<div class="card card-b"><p class="sub">${titulo}</p><div class="sla-val">${valor}</div><p class="sub">${detalle}</p></div>`;
-  $("#slaSeg").innerHTML = (Object.keys(f).length || Object.keys(x).length) ? [
-    tile("IPs bloqueadas ahora", f.bloqueadas_ahora ?? "—", "bloqueo de 1 h tras 3 fallos"),
-    tile("Bloqueos en total", f.bloqueos_totales ?? "—", "desde que arrancó fail2ban"),
-    tile("Intentos fallidos", f.fallos_totales ?? "—", "autenticación SIP rechazada"),
-    tile("Paquetes descartados", num(total, 0), `lista negra ${num(x.lista_negra ?? 0, 0)} · límite UDP ${num(x.limite_sip_udp ?? 0, 0)} · límite TLS ${num(x.limite_sip_tls ?? 0, 0)}`),
-  ].join("") : `<p class="sub" style="padding:16px 18px">Sin datos: fail2ban o nftables no responden en la central.</p>`;
+async function cargarMonitoreo() {
+  try {
+    const datos = await api("/api/monitoreo");
+    $("#monitorStatus").textContent = "Últimos 30 minutos de los servicios instrumentados.";
+    pintarSerie($("#promDisponibilidad"), datos.series.disponibilidad, " %", 100);
+    pintarSerie($("#promLatencia"), datos.series.latencia, " ms");
+    for (const tarjeta of $$('[data-metrica]')) {
+      const medida = tarjeta.dataset.metrica;
+      const valor = datos.medidas[medida];
+      const estado = $(".pill", tarjeta);
+      const [cumple, unidad] = METAS_PROMETHEUS[medida];
+      const clasificacion = !Number.isFinite(valor) ? "wait" : cumple(valor) ? "ok" : "caido";
+      estado.className = `pill ${clasificacion}`;
+      estado.textContent = clasificacion === "wait" ? "Sin medición" : medida === "marcado"
+        ? `${decimalEs.format(valor)} · Configurado`
+        : `${decimalEs.format(valor)}${unidad} · ${clasificacion === "ok" ? "Cumple" : "Fuera de meta"}`;
+    }
+    for (const [id, medida] of [["#securityBanned", "bloqueos"], ["#securityDropped", "descartes"]]) {
+      const valor = datos.medidas[medida];
+      $(id).textContent = Number.isFinite(valor) ? decimalEs.format(valor) : "Sin medición";
+    }
+  } catch (error) {
+    $("#monitorStatus").textContent = error.message;
+  }
 }
 
 /* ------------------------------------------------------------------ chat con el asistente */
 function formato(t) {
-  return esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
+  return String(t).split("```").map((parte, indice) => indice % 2
+    ? `<pre><code>${esc(parte.replace(/^[\w+-]{0,24}\n/, ""))}</code></pre>`
+    : esc(parte).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>"))
+    .join("");
 }
 
 const C = { items: [], actual: null, ocupada: false, vacio: null };
@@ -356,16 +474,19 @@ async function iniciarChat() {
   $$("#chips .chip").forEach((boton) => { boton.onclick = () => { input.value = boton.textContent; enviarChat(); }; });
   $("#chatClear").onclick = () => abrirConversacion(null);
   $("#chatSearch").oninput = pintarHistorial;
+  $("#chatHistoryToggle").onclick = () => historialAbierto(!$(".conversation-list").classList.contains("history-open"));
   $("#chatRename").onclick = async () => {
-    const titulo = window.prompt("Nombre de la conversación", C.actual.titulo)?.trim();
+    if (!C.actual) return;
+    const titulo = await dialogo({ titulo: "Renombrar conversación", texto: "Elige un nombre para encontrarla en el historial.",
+      aceptar: "Guardar", valor: C.actual.titulo });
     if (!titulo) return;
     if (titulo.length > 100) { estadoChat("El título admite hasta 100 caracteres."); return; }
     await guardarChat({ ...C.actual, titulo });
   };
   $("#chatPin").onclick = () => guardarChat({ ...C.actual, fijada: !C.actual.fijada });
   $("#chatDelete").onclick = async () => {
-    if (!window.confirm("¿Eliminar esta conversación de tu historial?")) return;
-    const id = C.actual.id;
+    const id = C.actual?.id;
+    if (!id || !await dialogo({ titulo: "Eliminar conversación", texto: "Se quitará de tu historial.", aceptar: "Eliminar" })) return;
     try {
       await api(`/api/conversaciones/${id}`, { method: "DELETE" });
       C.items = C.items.filter((item) => item.id !== id);
@@ -387,6 +508,11 @@ async function iniciarChat() {
     $("#chatSearch").disabled = true;
   }
   pintarHistorial();
+}
+
+function historialAbierto(abierto) {
+  $(".conversation-list").classList.toggle("history-open", abierto);
+  $("#chatHistoryToggle").setAttribute("aria-expanded", String(abierto));
 }
 
 function estadoChat(texto) {
@@ -416,7 +542,7 @@ function pintarHistorial() {
     etiqueta.textContent = item.titulo;
     boton.innerHTML = icon(item.fijada ? "pin" : "msg");
     boton.append(etiqueta);
-    boton.addEventListener("click", () => abrirConversacion(item));
+    boton.addEventListener("click", () => { abrirConversacion(item); historialAbierto(false); });
     li.append(boton);
     lista.append(li);
   });
@@ -446,7 +572,7 @@ function abrirConversacion(item) {
 function burbuja(rol, texto) {
   const d = document.createElement("div");
   d.className = `msg ${rol}`;
-  d.innerHTML = formato(texto);
+  d.innerHTML = `<div class="msg-sender">${rol === "user" ? "Tú" : "Asistente OpenPulse"}</div><div class="msg-content">${formato(texto)}</div>`;
   $("#msgs").append(d);
   $("#msgs").scrollTop = $("#msgs").scrollHeight;
   return d;
@@ -522,7 +648,7 @@ async function enviarChat() {
       const evento = JSON.parse(linea);
       if (evento.tipo === "texto") {
         contenido += evento.texto;
-        respuesta.innerHTML = formato(contenido);
+        $(".msg-content", respuesta).innerHTML = formato(contenido);
         $("#msgs").scrollTop = $("#msgs").scrollHeight;
       } else if (evento.tipo === "proveedor") {
         proveedor = evento.nombre;
@@ -601,7 +727,9 @@ function iniciarActas() {
   $("#pubOk").onclick = () => publicar("aprobada");
   $("#pubDraft").onclick = () => publicar("borrador");
   $("#dlMd").onclick = descargarMd;
-  $("#actaReset").onclick = () => { if (confirm("¿Descartar este borrador?")) reiniciarActa(); };
+  $("#actaReset").onclick = async () => {
+    if (await dialogo({ titulo: "Descartar borrador", texto: "Se perderán los cambios que aún no hayas guardado.", aceptar: "Descartar" })) reiniciarActa();
+  };
   if (!window.isSecureContext) {
     $("#recInfo").textContent = "Para grabar aquí entra por https://IP:8445 (el navegador exige HTTPS para el micrófono).";
   }
@@ -610,7 +738,7 @@ function iniciarActas() {
 async function alternarGrabacion() {
   if (A.grabador && A.grabador.state === "recording") { A.grabador.stop(); return; }
   if (!navigator.mediaDevices || !window.isSecureContext) {
-    alert("El navegador solo permite usar el micrófono por HTTPS. Entra al portal por https://<IP>:8445");
+    await dialogo({ titulo: "Micrófono no disponible", texto: "Abre el portal por HTTPS para grabar desde el micrófono.", soloAviso: true });
     return;
   }
   try {
@@ -634,7 +762,7 @@ async function alternarGrabacion() {
       $("#recInfo").innerHTML = `<span class="rec"><span class="dot"></span>Grabando ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}</span>`;
     }, 500);
   } catch (e) {
-    alert("No se pudo acceder al micrófono: " + e.message);
+    await dialogo({ titulo: "Micrófono no disponible", texto: "Revisa el permiso de micrófono en tu navegador.", soloAviso: true });
   }
 }
 
@@ -734,7 +862,10 @@ function resaltarCita(cita) {
     if (p > puntaje) { puntaje = p; mejor = i; }
   });
   $$("#trans .seg").forEach((s) => s.classList.remove("hl"));
-  if (mejor < 0) { alert("No se encontró ese texto en la transcripción: verifica el acuerdo escuchando el audio."); return; }
+  if (mejor < 0) {
+    dialogo({ titulo: "No se encontró la cita", texto: "Para verificar el acuerdo, escucha el audio de la reunión.", soloAviso: true });
+    return;
+  }
   const el = $(`#trans [data-seg="${mejor}"]`);
   el.classList.add("hl");
   el.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -924,7 +1055,8 @@ async function cargarPresencia() {
 }
 
 /* ------------------------------------------------------------------ telefono del portal (WebRTC + JsSIP) */
-const T = { ua: null, cfg: null, sesion: null, registrado: false, quien: "", t0: 0, timer: null, tono: null };
+const T = { ua: null, cfg: null, sesion: null, registrado: false, quien: "", t0: 0, timer: null,
+  tono: null, llamada: null, muestras: new Map() };
 
 function estadoTel(tipo, texto) {
   const p = $("#telEstado");
@@ -963,7 +1095,8 @@ async function iniciarTelefono() {
 }
 
 function nombreDe(ext) {
-  if (ext === "600") return "Prueba de eco";
+  const interno = { "600": "Prueba de eco", "610": "Grupo OpenPulse", "620": "Buzón de voz" }[ext];
+  if (interno) return interno;
   const p = S.cfg.equipo.find((x) => x.ext === ext);
   return p ? p.nombre : `Ext. ${ext}`;
 }
@@ -1006,6 +1139,9 @@ function nuevaSesion(s) {
     const id = s.remote_identity;
     T.quien = id.display_name || nombreDe(id.uri.user);
   }
+  T.t0 = 0;
+  T.muestras.clear();
+  T.llamada = { id: idChat(), direccion: entrante ? "entrante" : "saliente", contacto: String(T.quien).slice(0, 120) || "Extensión" };
   // No esperar a que termine toda la recoleccion ICE: con el primer candidato "relay" (TURN) ya se puede llamar
   let listo = null;
   s.on("icecandidate", (e) => {
@@ -1015,7 +1151,7 @@ function nuevaSesion(s) {
   if (s.connection) conectarAudio(s.connection);
   s.on("peerconnection", (e) => conectarAudio(e.peerconnection));
   s.on("progress", () => { if (!entrante) barra("timbrando"); });
-  s.on("accepted", () => { tono(false); T.t0 = Date.now(); barra("en_llamada"); });
+  s.on("accepted", () => { if (T.sesion === s) { tono(false); T.t0 = Date.now(); barra("en_llamada"); } });
   s.on("ended", () => fin("Llamada finalizada"));
   s.on("failed", (e) => {
     const motivo = { Busy: "Ocupado", Rejected: "Rechazada", Canceled: "Cancelada", "Unavailable": "No disponible", "Not Found": "Extensión no encontrada", "User Denied Media Access": "Permiso de micrófono denegado" }[e.cause] || e.cause;
@@ -1027,10 +1163,56 @@ function nuevaSesion(s) {
 
 function fin(msg) {
   tono(false);
+  const llamada = T.llamada;
+  const inicio = T.t0;
+  T.llamada = null;
+  T.t0 = 0;
   T.sesion = null;
   clearInterval(T.timer);
+  if (llamada && S.yo?.usuario?.sub) {
+    const duracion = inicio ? Math.min(86400, Math.max(0, Math.floor((Date.now() - inicio) / 1000))) : 0;
+    const resultado = inicio ? "contestada" : llamada.direccion === "entrante" ? "perdida" : "sin_conexion";
+    api("/api/llamadas", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...llamada, duracion, resultado }) }).then(cargarLlamadas).catch(() => {});
+  }
   barra("fin", msg);
   setTimeout(() => { if (!T.sesion) $("#callBar").classList.add("hidden"); }, 3000);
+}
+
+async function cargarLlamadas() {
+  const lista = $("#callHistory");
+  try {
+    const datos = await api("/api/llamadas");
+    const nombres = { contestada: ["Contestada", "ok"], perdida: ["Perdida en el portal", "caido"], sin_conexion: ["Sin conexión", "wait"] };
+    lista.innerHTML = datos.map((item) => {
+      const [estado, clase] = nombres[item.resultado];
+      return `<li><div><b>${esc(item.contacto)}</b><span>${item.direccion === "entrante" ? "Entrante" : "Saliente"} · ${esc(new Date(item.fecha).toLocaleString("es-PE"))}</span></div>
+        <span>${item.duracion ? `${item.duracion} s` : "—"}</span><span class="pill ${clase}">${estado}</span></li>`;
+    }).join("") || '<li>No hay llamadas registradas en el portal.</li>';
+  } catch (_) { lista.textContent = "No se pudo leer el historial."; }
+}
+
+async function actualizarCalidad(sesion) {
+  const indicador = $("#cbCalidad");
+  if (!indicador || !sesion?.connection) return;
+  try {
+    const estadisticas = await sesion.connection.getStats();
+    if (T.sesion !== sesion || !indicador.isConnected) return;
+    let recibidos = 0, perdidos = 0, jitter = null;
+    estadisticas.forEach((m) => {
+      if (m.type !== "inbound-rtp" || (m.kind || m.mediaType) !== "audio") return;
+      if (Number.isFinite(m.jitter) && m.packetsReceived > 0) jitter = Math.max(jitter ?? 0, m.jitter * 1000);
+      if (!Number.isFinite(m.packetsReceived) || !Number.isFinite(m.packetsLost)) return;
+      const previo = T.muestras.get(m.id);
+      if (previo && m.packetsReceived >= previo[0]) {
+        recibidos += m.packetsReceived - previo[0];
+        perdidos += Math.max(0, m.packetsLost - previo[1]);
+      }
+      T.muestras.set(m.id, [m.packetsReceived, m.packetsLost]);
+    });
+    const total = recibidos + perdidos;
+    indicador.textContent = `Audio recibido · jitter ${jitter == null ? "—" : `${decimalEs.format(jitter)} ms`} · pérdida ${total ? `${decimalEs.format(100 * perdidos / total)} %` : "—"}`;
+  } catch (_) { indicador.textContent = "El navegador no pudo leer las estadísticas RTP."; }
 }
 
 function barra(estado, msg = "") {
@@ -1040,12 +1222,15 @@ function barra(estado, msg = "") {
   if (estado === "entrante") {
     botones = `<button class="btn mint" id="cbContestar">${icon("phone")}Contestar</button><button class="btn danger" id="cbColgar">Rechazar</button>`;
   } else if (estado === "en_llamada") {
-    botones = `<button class="btn ghost-dark" id="cbMute">${icon("mic")}<span>Silenciar</span></button><button class="btn danger" id="cbColgar">${icon("phone")}Colgar</button>`;
+    botones = `<button class="btn ghost-dark" id="cbMute">${icon("mic")}<span>Silenciar</span></button><button class="btn ghost-dark" id="cbDtmf" aria-expanded="false" aria-controls="cbTonos">Teclado</button><button class="btn danger" id="cbColgar">${icon("phone")}Colgar</button>`;
   } else if (estado !== "fin") {
     botones = `<button class="btn danger" id="cbColgar">${icon("phone")}Colgar</button>`;
   }
   b.innerHTML = `<div class="cb-top"><div class="av" style="background:var(--mint);color:var(--mint-ink)">${esc(iniciales(T.quien) || "?")}</div>
       <div><b>${esc(T.quien)}</b><span>${esc(textos[estado])}${estado === "en_llamada" ? ' · <span id="cbT">0:00</span>' : ""}</span></div></div>
+    ${estado === "en_llamada" ? `<p class="cb-quality" id="cbCalidad">Esperando estadísticas RTP…</p>
+      <div class="cb-dtmf" id="cbTonos" hidden>${[..."123456789*0#"].map(t => `<button type="button" class="btn ghost-dark" data-tono="${t}">${t}</button>`).join("")}</div>
+      <p id="cbDtmfEstado" class="cb-quality" role="status"></p>` : ""}
     <div class="cb-acts">${botones}</div>`;
   b.classList.remove("hidden");
   const colgar = $("#cbColgar");
@@ -1059,11 +1244,24 @@ function barra(estado, msg = "") {
     mute.querySelector("span").textContent = silenciado ? "Silenciar" : "Activar micrófono";
   };
   if (estado === "en_llamada") {
+    const sesion = T.sesion;
+    const dtmf = $("#cbDtmf"), tonos = $("#cbTonos");
+    dtmf.onclick = () => { tonos.hidden = !tonos.hidden; dtmf.setAttribute("aria-expanded", String(!tonos.hidden)); };
+    $$("[data-tono]", tonos).forEach((tecla) => { tecla.onclick = () => {
+      try {
+        const disponible = sesion.connection?.getSenders().some(sender => sender.track?.kind === "audio" && sender.dtmf?.canInsertDTMF);
+        if (!disponible) throw new Error("DTMF no negociado");
+        sesion.sendDTMF(tecla.dataset.tono, { transportType: "RFC2833" });
+        $("#cbDtmfEstado").textContent = "Tono enviado";
+      } catch (_) { $("#cbDtmfEstado").textContent = "No se pudo enviar el tono. Comprueba que la llamada esté conectada."; }
+    }; });
     clearInterval(T.timer);
+    let siguienteCalidad = 0;
     T.timer = setInterval(() => {
       const s = Math.floor((Date.now() - T.t0) / 1000);
       const e = $("#cbT");
       if (e) e.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+      if (s >= siguienteCalidad) { siguienteCalidad = s + 2; actualizarCalidad(sesion); }
     }, 500);
   }
 }
