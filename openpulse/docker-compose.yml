@@ -277,7 +277,7 @@ services:
       OLLAMA_KEEP_ALIVE: 30m      # mantiene el modelo en RAM entre actas (evita 20-30 s de recarga)
       OLLAMA_NUM_PARALLEL: "1"    # una peticion a la vez: estable con 12 GB asignados a Docker
     ports:
-      - "11434:11434"
+      - "127.0.0.1:11434:11434"   # solo el propio servidor: la API de Ollama no tiene autenticacion
     volumes:
       - ollama_data:/root/.ollama
     networks:
@@ -293,7 +293,7 @@ services:
       WHISPER_BEAM_SIZE: "5"
       WHISPER_THREADS: "8"
     ports:
-      - "9000:9000"
+      - "127.0.0.1:9000:9000"     # solo el propio servidor: Whisper no tiene autenticacion
     volumes:
       - whisper_cache:/root/.cache
     networks:
