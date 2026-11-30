@@ -109,13 +109,16 @@ def marcar_respaldo(acta: dict, transcripcion: str) -> dict:
 
 def generar_acta(transcripcion: str, ollama_url: str, modelo: str, timeout: int = 900) -> tuple[dict, float]:
     """Genera el acta estructurada con Ollama local y verifica cada cita contra la transcripcion."""
+    # Use the same small batch as chat so Ollama can coexist with Whisper in Docker.
+    contexto = 4096 if len(transcripcion) <= 7000 else 8192
     payload = json.dumps({
         "model": modelo,
         "system": SISTEMA_ACTA,
         "prompt": json.dumps({"transcripcion": transcripcion}, ensure_ascii=False),
         "format": ESQUEMA_ACTA,
         "stream": False,
-        "options": {"temperature": 0, "top_p": 0.9, "num_ctx": 8192, "num_predict": 1200, "seed": 42}
+        "options": {"temperature": 0, "top_p": 0.9, "num_ctx": contexto, "num_batch": 64,
+                    "num_predict": 1200, "seed": 42}
     }).encode("utf-8")
     t0 = time.perf_counter()
     req = urllib.request.Request(

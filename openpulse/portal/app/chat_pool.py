@@ -82,7 +82,7 @@ async def _fragmentos(cli, proveedor: Proveedor, mensajes: list[dict]):
     headers = {"Authorization": f"Bearer {proveedor.clave}"} if proveedor.clave else {}
     if proveedor.tipo == "ollama":
         ruta = "/api/chat"
-        payload["options"] = {"temperature": 0.3, "num_ctx": 4096}
+        payload["options"] = {"temperature": 0.3, "num_ctx": 4096, "num_batch": 64}
     else:
         ruta = "/chat/completions"
         payload["temperature"] = 0.3
