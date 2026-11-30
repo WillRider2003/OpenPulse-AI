@@ -304,14 +304,16 @@ remove_existing=yes
         self.occ("talk:stun:add", f"{self.ip}:3478", opcional=True)
         self.occ("talk:turn:add", "turn", f"{self.ip}:3478", "udp,tcp",
                  "--secret=" + self.config["TURN_SECRET"], opcional=True)
-        self.occ("richdocuments:activate-config", "--wopi-url=http://collabora:9980",
-                 "--callback-url=http://nextcloud")
-        self.occ("config:app:set", "richdocuments", "public_wopi_url", "--value=" + f"https://{self.ip}:9443")
         ca = RAIZ / "caddy" / "caddy_root_ca.crt"
         self.compose("cp", "caddy:/data/caddy/pki/authorities/local/root.crt", str(ca))
         self.compose("exec", "-T", "-u", "www-data", "nextcloud", "sh", "-c",
                      "umask 077; cat > /tmp/openpulse-ca.pem", entrada=ca.read_text(), silencioso=True)
         self.occ("security:certificates:import", "/tmp/openpulse-ca.pem")
+        # Collabora va detras de Caddy (TLS en :9443, ssl.termination=true): Nextcloud lo usa por esa misma URL publica,
+        # asi el editor que recibe el navegador es https/wss. Requiere la CA de Caddy importada (justo arriba).
+        self.occ("richdocuments:activate-config", "--wopi-url=" + f"https://{self.ip}:9443",
+                 "--callback-url=http://nextcloud")
+        self.occ("config:app:delete", "richdocuments", "public_wopi_url", opcional=True)
         self.occ("user_oidc:provider", "Keycloak", "--clientid=nextcloud", "--clientsecret=" + secreto_oidc,
                  "--discoveryuri=" + self.config["KC_REALM_URL"] + "/.well-known/openid-configuration",
                  "--mapping-uid=preferred_username", "--unique-uid=0",
