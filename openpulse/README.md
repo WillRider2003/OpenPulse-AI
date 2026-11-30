@@ -1,63 +1,87 @@
-# OpenPulse AI – Plataforma de Comunicaciones Unificadas (Entrega Final TA3)
+# OpenPulse AI
 
-Proyecto del curso **TEL139 Ingeniería de Redes Unificadas (PUCP)**. Grupo **OpenPulse AI**.
-Cliente del SLA: **Estudio Contable Andes & Asociados S.A.C.** (MYPE de 25 colaboradores: 20 en oficina y 5 remotos).
+OpenPulse AI reúne llamadas, videoreuniones, chat, presencia y documentos compartidos en un espacio de trabajo para pequeñas empresas. El equipo puede pasar de una reunión a la edición conjunta y publicar un acta revisada en la misma conversación. El caso del proyecto es un estudio contable de 25 personas con trabajo de oficina y remoto.
 
-Este repositorio contiene toda la infraestructura como código, scripts de aprovisionamiento automático, políticas de Calidad de Servicio (**QoS DiffServ `tc` + `nftables`**), controles de **Ciberseguridad y Hacking Ético** y el pipeline de **Edge AI local (`Whisper` + `Ollama`)** con **100 % de licencias de software libre aprobadas por la OSI / FSF**:
+## Recorrido del usuario
 
-| Servicio | Software y versión fijada | Licencia OSI/FSF | URL / Puerto |
-|---|---|---|---|
-| Portal, chat, videollamadas y presencia | Nextcloud Hub `29.0.8-apache` + Talk | `AGPL-3.0` | `https://IP:8443` (HTTPS vía Caddy) |
-| Edición compartida de documentos | Collabora Online `24.04.8.2.1` | `MPL-2.0` | `https://IP:9443` / `http://IP:9980` |
-| Inicio de sesión único (SSO) + 2FA TOTP | Keycloak `26.0.5` | `Apache-2.0` | `https://IP:8444` (HTTPS vía Caddy) |
-| Directorio central de identidades | OpenLDAP `1.5.0` | `OpenLDAP Public License` | `ldap://IP:389` (`dc=openpulse,dc=local`) |
-| Telefonía IP segura y QoS | Asterisk `20 LTS` (Ubuntu `24.04`) | `GPL-2.0` | **SIP-TLS**: `IP:5061/TCP`, SIP-UDP: `IP:5070`, Audio **SRTP** (`DSCP EF=46`): `10000-10100/UDP` |
-| Servidor STUN/TURN para WebRTC | coturn `4.6.2-alpine` | `BSD-3-Clause` | `IP:3478/UDP` y `3478/TCP` |
-| Proxy inverso TLS y CA interna | Caddy `2.8.4-alpine` | `Apache-2.0` | Puertos HTTPS `8443`, `8444` y `9443` |
-| Base de datos relacional | PostgreSQL `16.4-alpine` | `PostgreSQL License` | `5432/TCP` (red interna) |
-| Caché en memoria y bloqueo de archivos | **Valkey `8.0.1-alpine`** *(reemplaza a Redis 7.4)* | `BSD-3-Clause` | `6379/TCP` (alias `redis` en red interna) |
-| Monitoreo de disponibilidad SLA | Uptime Kuma `1.23.15` | `MIT` | `http://localhost:3001` |
-| Recolección de métricas SLA y RTCP | Prometheus `v2.55.1` | `Apache-2.0` | `http://localhost:9090` |
-| Tablero visual del SLA para el cliente | **Grafana OSS `11.3.0`** | `AGPL-3.0` | `http://localhost:3000` |
-| Asistente de IA local (Edge AI) | Whisper (`MIT`) + Ollama (`MIT`) + Qwen2.5 (`Apache-2.0`) | `MIT` / `Apache-2.0` | Ejecución local (`scripts/3_ia_whisper_ollama_acta.py`) |
+- **Landing** — Explica el problema y las funciones principales. El acceso lleva a una pantalla de entrada con la marca OpenPulse.
+- **Identidad** — El portal delega usuario, contraseña y TOTP a Keycloak mediante OIDC y PKCE. El portal y Nextcloud comparten el proveedor de identidad.
+- **Telefonía** — Marca una extensión desde el navegador por WSS y WebRTC, o usa un cliente SIP con TLS y SRTP. El directorio identifica la extensión de la cuenta.
+- **Chat y video** — Nextcloud Talk gestiona conversaciones, reuniones y presencia. Desde el portal se puede crear una sala y abrirla en Talk.
+- **Documentos** — Nextcloud gestiona archivos y permisos. Collabora Online permite coeditar documentos compatibles.
+- **Asistente** — Ollama es la primera opción. El historial se guarda por cuenta, con búsqueda, fijado, cambio de título y eliminación. Si se configuran proveedores externos, cada envío que los permita requiere autorización explícita en la interfaz.
+- **Actas** — Whisper transcribe y Ollama redacta un borrador. El portal verifica si las citas aparecen en el texto y resalta las que requieren revisión. Una persona aprueba la publicación en Talk.
+- **Operación** — El portal muestra comprobaciones de salud y enlaza Grafana, Prometheus y Uptime Kuma. Las comprobaciones instantáneas y las metas del SLA se muestran como datos distintos.
 
----
+## Qué se usa del ZIP de GitHub
 
-## 1. Puesta en marcha automatizada
+Extrae el ZIP de `main` y trabaja dentro de `OpenPulse-AI-main/openpulse/`. Aplica el ZIP de cambios sobre la carpeta que **contiene** `openpulse/`, conservando las rutas. Los ZIP que ya vienen dentro del repositorio son entregas históricas.
 
-1. **Crear el archivo `.env`** a partir de `.env.example` y colocar en `HOST_IP` la IPv4 de la máquina:
-   ```powershell
-   Copy-Item .env.example .env
-   ```
-2. **Ejecutar el aprovisionamiento completo (`setup.ps1` en Windows o `setup.sh` en Linux):**
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\setup.ps1
-   ```
-3. **Ejecutar la batería maestra de pruebas y evidencias de la TA3:**
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\scripts\ejecutar_todas_las_pruebas_ta3.ps1
-   ```
+| Ruta | Función |
+|---|---|
+| `docker-compose.yml` | Orquestación, puertos, red, volúmenes y perfil de IA. |
+| `setup.py`, `setup.sh`, `setup.ps1` | Configuración inicial o actualización exclusiva del portal. |
+| `.env.example` y `.env` | Referencia de variables y configuración privada del equipo. `.env` se genera en instalaciones nuevas y se conserva al actualizar. |
+| `portal/` | FastAPI, interfaz, autenticación, conversaciones, IA, telefonía web y conexión a Talk. |
+| `keycloak/themes/openpulse/` | Apariencia de las pantallas donde Keycloak recibe las credenciales. |
+| `asterisk/` y `caddy/` | Telefonía SIP, WebRTC y publicación HTTPS. |
+| `whisper/` | Servicio de transcripción. |
+| `prometheus/` y `grafana/` | Recolección de métricas y tableros. |
+| `scripts/`, `docs/`, `monitoring/` | Pruebas, guías y una configuración auxiliar de monitoreo. |
 
----
+La ejecución usa los volúmenes existentes de PostgreSQL, Nextcloud, Keycloak, LDAP y Caddy. El historial del asistente usa un volumen adicional llamado `portal_data` con SQLite.
 
-## 2. Usuarios y extensiones configuradas
+## Instalación nueva
 
-| Integrante | Rol / Frente técnico | Usuario Nextcloud | Usuario Keycloak | Extensión SIP / SRTP |
-|---|---|---|---|---|
-| **Willian Antaurco** | Coordinador · Integración y SSO | `wantaurco` | `willian.antaurco` (y `wantaurco.admin`) | `1001` (`Clave1001!`) |
-| **Rosell Pretel** | Voz y telefonía IP | `rpretel` | `rosell.pretel` | `1002` (`Clave1002!`) |
-| **Abdon Vallejo** | Video, chat y presencia | `avallejo` | `abdon.vallejo` | `1003` (`Clave1003!`) |
-| **Lucia Gil** | Documentos colaborativos e IA | `lgil` | `lucia.gil` | `1004` (`Clave1004!`) |
-| **Luis Paredes** | Red, QoS, ciberseguridad y monitoreo | `lparedes` | `luis.paredes` | `1005` (`Clave1005!`) |
+Requiere Docker Desktop con Docker Compose 2.24 o posterior, Python 3.10 o posterior, conexión para descargas iniciales e IP LAN fija durante la sesión. Usa PowerShell en Windows o Terminal en macOS. Los ejemplos usan una IPv4 de muestra y un nombre de proyecto nuevo.
 
----
+```bash
+# macOS
+cd OpenPulse-AI-main/openpulse
+python3 setup.py init-config --host 192.168.1.20 --project openpulse-congreso
+python3 setup.py bootstrap
+docker compose --profile ia up -d --build ollama whisper
+docker compose exec -T ollama ollama pull qwen2.5:1.5b
+```
 
-## 3. Batería de Scripts de Verificación para la TA3 (`scripts/`)
+```powershell
+# Windows
+Set-Location .\OpenPulse-AI-main\openpulse
+py -3 .\setup.py init-config --host 192.168.1.20 --project openpulse-congreso
+py -3 .\setup.py bootstrap
+docker compose --profile ia up -d --build ollama whisper
+docker compose exec -T ollama ollama pull qwen2.5:1.5b
+```
 
-- **`scripts/1_auditoria_licencias_sbom.ps1`**: Verifica las imágenes con versión fija en `docker-compose.yml`, genera el archivo SBOM **`sbom_openpulse_ta3.spdx.json`** con **Syft** (`anchore/syft:v1.16.0`) y comprueba el cierre de las 5 acciones correctivas de licencias de la TA2.
-- **`asterisk/scripts/qos_experimento_ab.sh`**: Ejecuta el **Experimento Controlado A/B de QoS** (Llamada A con cola única FIFO bajo congestión `iperf3` vs. Llamada B con planificador `tc` HTB + clase `1:10` de prioridad estricta `LLQ` para `DSCP EF = 46` y reglas `nftables`), mostrando los contadores verificables de `tc -s class show dev eth0`.
-- **`asterisk/scripts/hardening_security.sh`**: Ejecuta las pruebas de **Hacking Ético (Antes vs. Después)** alineadas con la **Lección 12**:
-  1. Comparación de exposición de claves SRTP (`a=crypto`) en SIP-UDP (`:5070`) vs. cifrado de señalización con **SIP-TLS (`:5061`)**.
-  2. Simulación de ataque de fuerza bruta `SIP REGISTER` bloqueado automáticamente en `nftables` (`@sip_blacklist`) por `fail2ban` + alerta SIEM para **Wazuh** y rate-limiting anti-DoS (`30 pps`).
-- **`scripts/2_mediciones_completas_sla.py`**: Calcula y reporta los **15 indicadores del SLA** de la Sección 3.4, incluyendo los 7 indicadores pendientes de la TA2 (MOS estimado con el Modelo E ITU-T G.107 en 20 llamadas de prueba, % de llamadas dentro de SLA $\ge 95\%$, video 720p WebRTC, latencia de entrega de chat $\le 2\text{ s}$, cambio de presencia $\le 5\text{ s}$, apertura de documentos en Collabora $\le 5\text{ s}$ y prueba real de respaldo/restauración con $\text{RTO} < 1\text{ min}$).
-- **`scripts/3_ia_whisper_ollama_acta.py`**: Ejecuta el pipeline local de **Edge AI** (**Whisper** `MIT` + **Ollama** `MIT` con modelo **`Qwen2.5` `Apache-2.0`**) para transcribir una reunión del *Estudio Contable Andes & Asociados S.A.C.* y generar automáticamente el documento **[Acta_Reunion_Andes_IA.md](file:///c:/PUKE/Ing.%20Unificadas/PROYECTO/openpulse_repo/openpulse/Acta_Reunion_Andes_IA.md)**.
+Importa la CA pública generada en `caddy/caddy_root_ca.crt` solo en los equipos que administras y tras verificar su huella. Abre `https://IP:8445/` y entra con un usuario del realm `openpulse`. En una instalación nueva las cuentas de muestra referencian la clave inicial en `.env` y piden configurar TOTP al entrar. Las credenciales SIP de Linphone se generan en `asterisk/conf/generado/credenciales-sip.txt`. Trata ambos archivos como secretos.
+
+## Actualizar con las cuentas existentes
+
+1. Conserva una copia privada de `.env`, configuraciones generadas y volúmenes. Identifica el nombre original con `docker compose ls -a` y su carpeta de configuración.
+2. Si existen los volúmenes y faltan los contenedores, recupéralos primero desde la carpeta anterior con sus archivos Compose y `.env` originales mediante `docker compose -p NOMBRE_ORIGINAL up -d --no-build`. Comprueba que el nombre de proyecto coincide con el de los volúmenes. Si falta alguna imagen construida localmente, usa el Compose original y el procedimiento de compilación de esa versión.
+3. Integra los archivos del ZIP en esa carpeta. Conserva el Caddyfile y los parámetros OIDC de esa instalación. La plantilla Caddyfile.openpulse se selecciona automáticamente en un despliegue nuevo.
+4. Desde `openpulse/`, ejecuta `python3 setup.py update-portal --project NOMBRE_ORIGINAL` en macOS o `py -3 .\setup.py update-portal --project NOMBRE_ORIGINAL` en Windows. El comando comprueba el directorio original y reconstruye únicamente el portal.
+5. Accede con una cuenta que ya existía. Verifica TOTP, permisos, archivos y salas antes de usar la nueva versión en la presentación.
+
+`bootstrap` aprovisiona instalaciones nuevas. Las credenciales iniciales se adjuntan únicamente al crear una cuenta. Las cuentas existentes se consultan por identificador exacto. La actualización del portal omite el aprovisionamiento y reutiliza el proyecto seleccionado. Con una instalación previa, la pantalla pública de acceso se actualiza al reconstruir el portal. Para aplicar también el tema de Keycloak, monta el tema en el contenedor del proyecto, recrea solo ese servicio con su mismo volumen y selecciona `openpulse` desde **Realm settings → Themes**. Mantén el contrato OIDC de la instalación previa al cambiar el proxy.
+
+## Pool del asistente
+
+`OLLAMA_MODEL` selecciona el modelo local para chat y actas. Una instalación nueva usa `qwen2.5:1.5b` para adaptarse a equipos con memoria limitada. Si puedes asignar más memoria a Docker, evalúa `qwen2.5:7b` con tu audio de prueba. Los proveedores adicionales se definen en `CHAT_API_POOL` como JSON en el archivo privado `.env`. Usa comillas simples alrededor de todo el valor. Cada URL OpenAI compatible debe terminar en su ruta base —habitualmente `/v1`— sin `/chat/completions`.
+
+```dotenv
+CHAT_API_POOL='[{"nombre":"Ollama de respaldo","tipo":"ollama","url":"http://ollama-respaldo:11434","modelo":"qwen2.5:7b","externo":false},{"nombre":"Proveedor externo","tipo":"openai","url":"https://api.ejemplo.invalid/v1","modelo":"modelo-configurado","externo":true,"clave_env":"OPENPULSE_CHAT_KEY"}]'
+```
+
+Configura las credenciales de chat en `.env.chat` con el nombre indicado en `clave_env` y recrea el portal. Sigue la política de datos de tu organización al elegir los proveedores. Por defecto solo se consulta el pool local. El asistente puede probar otro servicio si el primero falla antes de generar texto. Si se corta una respuesta ya iniciada, informa del error y permite reintentar. El audio, la transcripción y la publicación de actas usan los servicios locales aunque el chat tenga proveedores externos.
+
+## Alcance operativo
+
+El certificado de laboratorio, el modo de arranque de Keycloak y los puertos auxiliares corresponden a una LAN administrada. Para un despliegue público define dominio, certificados, reglas de acceso, almacenamiento y respaldos antes de exponer la plataforma. Para una sede remota, verifica TURN y medios entre las redes finales. La batería histórica de SLA incluye resultados de ejemplo. Usa mediciones trazables y fecha de captura para presentar el cumplimiento de cada indicador.
+
+## Fuentes
+
+- [Repositorio OpenPulse AI](https://github.com/WillRider2003/OpenPulse-AI/tree/main)
+- [Docker Desktop](https://docs.docker.com/desktop/)
+- [Keycloak y proxy inverso](https://www.keycloak.org/server/reverseproxy)
+- [Nextcloud OpenID Connect](https://github.com/nextcloud/user_oidc)

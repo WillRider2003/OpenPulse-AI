@@ -5,4 +5,5 @@
 caddy-root.crt
 *.key
 *.pem
+.DS_Store
 

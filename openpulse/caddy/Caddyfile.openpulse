@@ -1,0 +1,30 @@
+{
+	auto_https disable_redirects
+	local_certs
+	default_sni {$OPENPULSE_HOST}
+}
+
+https://{$OPENPULSE_HOST}:8443, https://localhost:8443 {
+	tls internal
+	reverse_proxy nextcloud:80
+}
+
+https://{$OPENPULSE_HOST}:8444, https://localhost:8444 {
+	tls internal
+	reverse_proxy keycloak:8080
+}
+
+https://{$OPENPULSE_HOST}:9443, https://localhost:9443 {
+	tls internal
+	reverse_proxy collabora:9980
+}
+
+https://{$OPENPULSE_HOST}:8445, https://localhost:8445 {
+	tls internal
+	handle /ws {
+		reverse_proxy asterisk:8088
+	}
+	handle {
+		reverse_proxy portal:8000
+	}
+}

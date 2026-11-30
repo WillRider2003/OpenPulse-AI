@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="OpenPulse AI reúne llamadas, reuniones, mensajes, documentos y actas para equipos pequeños.">
+  <title>OpenPulse AI · Comunicaciones unificadas</title>
+  <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+  <script src="/static/theme.js"></script>
+  <link rel="stylesheet" href="/static/public.css">
+</head>
+<body>
+<svg class="symbols" aria-hidden="true">
+  <symbol id="s-theme" viewBox="0 0 24 24"><path d="M20.9 13.4A9 9 0 0 1 10.6 3.1a9 9 0 1 0 10.3 10.3Z"/></symbol>
+  <symbol id="s-phone" viewBox="0 0 24 24"><path d="M7 3H4a1 1 0 0 0-1 1 17 17 0 0 0 17 17 1 1 0 0 0 1-1v-3l-5-2-2 2a13 13 0 0 1-7-7l2-2Z"/></symbol>
+  <symbol id="s-msg" viewBox="0 0 24 24"><path d="M21 15a3 3 0 0 1-3 3H8l-5 3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3Z"/><path d="M8 9h8M8 13h5"/></symbol>
+  <symbol id="s-file" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM14 3v5h5M8 12h8m-8 4h8"/></symbol>
+  <symbol id="s-ai" viewBox="0 0 24 24"><path d="m12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5Z"/></symbol>
+  <symbol id="s-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></symbol>
+  <symbol id="s-check" viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></symbol>
+  <symbol id="s-chart" viewBox="0 0 24 24"><path d="M3 3v18h18M7 15l4-4 3 2 5-6"/></symbol>
+</svg>
+<header class="public-head">
+  <div class="wrap head-row">
+    <a class="wordmark" href="/" aria-label="Inicio de OpenPulse AI"><img src="/static/logo.svg" alt="">OpenPulse <span>AI</span></a>
+    <nav aria-label="Contenido"><a href="#plataforma">Plataforma</a><a href="#seguridad">Seguridad</a></nav>
+    <div class="head-actions">
+      <button data-theme-toggle class="icon-button" type="button" aria-label="Cambiar tema"><svg><use href="#s-theme"/></svg></button>
+      <a class="action primary" href="/login">Iniciar sesión</a>
+    </div>
+  </div>
+</header>
+<main>
+  <section class="hero wrap">
+    <div class="hero-copy">
+      <p class="eyebrow">Comunicaciones unificadas para equipos pequeños</p>
+      <h1>Conecta a tu equipo en un solo lugar.</h1>
+      <p class="hero-intro">Llama, reúnete y edita documentos con tu equipo desde un mismo portal. OpenPulse AI ayuda a las pequeñas empresas a seguir el trabajo sin perder conversaciones, archivos ni acuerdos.</p>
+      <div class="actions"><a class="action primary" href="/login">Acceder al portal</a><a class="action secondary" href="#plataforma">Conocer la plataforma</a></div>
+    </div>
+    <div class="illustration" role="img" aria-label="Vista ilustrativa que conecta voz, conversaciones, documentos y actas del equipo">
+      <div class="orbit one"></div><div class="orbit two"></div><div class="orbit three"></div>
+      <div class="visual-core"><img src="/static/logo.svg" alt=""><b>OpenPulse</b></div>
+      <div class="visual-node n-voice"><svg><use href="#s-phone"/></svg><b>Llamadas</b></div>
+      <div class="visual-node n-chat"><svg><use href="#s-msg"/></svg><b>Chat y video</b></div>
+      <div class="visual-node n-doc"><svg><use href="#s-file"/></svg><b>Documentos</b></div>
+      <div class="visual-node n-ai"><svg><use href="#s-ai"/></svg><b>Actas</b></div>
+      <div class="signal" aria-hidden="true"></div>
+    </div>
+  </section>
+  <section id="plataforma" class="section wrap" data-reveal>
+    <div class="section-intro"><p class="eyebrow">La plataforma</p><h2>De la conversación al acuerdo</h2><p>Una oficina pequeña puede empezar el día con una reunión, trabajar en un archivo compartido y cerrar con tareas claras para cada persona.</p></div>
+    <div class="features">
+      <article><span class="feature-icon"><svg><use href="#s-phone"/></svg></span><h3>Habla con tu equipo</h3><p>Llama desde el navegador, consulta quién está disponible e invita a otras personas a una videoreunión.</p></article>
+      <article><span class="feature-icon"><svg><use href="#s-file"/></svg></span><h3>Trabaja sobre el mismo archivo</h3><p>Comparte documentos, edita en conjunto y mantén el contexto en las conversaciones del equipo.</p></article>
+      <article><span class="feature-icon"><svg><use href="#s-ai"/></svg></span><h3>Deja constancia de lo acordado</h3><p>Genera un borrador de acta a partir de una reunión. Una persona revisa el contenido antes de publicarlo.</p></article>
+    </div>
+  </section>
+  <section id="seguridad" class="security" data-reveal>
+    <div class="wrap security-grid">
+      <div><p class="eyebrow">Seguridad y operación</p><h2>El equipo mantiene el control.</h2><p>OpenPulse se puede instalar en el servidor de la organización. Desde el portal se consulta el estado de los servicios y se accede al monitoreo.</p><a class="action primary" href="/login">Entrar a OpenPulse</a></div>
+      <ul>
+        <li><svg><use href="#s-lock"/></svg><div><b>Un acceso para el espacio de trabajo</b><p>Inicio de sesión centralizado con segundo factor configurado en Keycloak.</p></div></li>
+        <li><svg><use href="#s-check"/></svg><div><b>Actas con revisión humana</b><p>El equipo puede consultar los fragmentos que respaldan cada acuerdo y corregir el borrador.</p></div></li>
+        <li><svg><use href="#s-chart"/></svg><div><b>Estado a la vista</b><p>El panel muestra el estado de los servicios y las metas de calidad acordadas.</p></div></li>
+      </ul>
+    </div>
+  </section>
+</main>
+<footer class="wrap public-foot"><a class="wordmark" href="/"><img src="/static/logo.svg" alt="">OpenPulse <span>AI</span></a><span>Proyecto de Ingeniería de Redes Unificadas · <span data-year></span></span></footer>
+</body>
+</html>

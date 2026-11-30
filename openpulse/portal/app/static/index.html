@@ -5,48 +5,57 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>OpenPulse AI · Portal</title>
   <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+  <script src="/static/theme.js"></script>
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
+<a class="skip-link" href="#workspace">Saltar al contenido</a>
 <div class="app">
+  <button class="side-backdrop hidden" id="sideBackdrop" aria-label="Cerrar menú"></button>
   <aside class="side" id="side">
     <div class="brand">
       <img src="/static/logo.svg" alt="">
       <div><b>OpenPulse <span>AI</span></b><small>REDES UNIFICADAS</small></div>
     </div>
-    <div class="nav-title">ESPACIO DE TRABAJO</div>
-    <nav class="nav">
+    <div class="workspace-label"><span class="workspace-avatar">A</span><div><b>Espacio Andes</b><small>Equipo de trabajo</small></div></div>
+    <div class="nav-title">Trabajo en equipo</div>
+    <nav class="nav" aria-label="Trabajo en equipo">
       <a href="#resumen" data-p="resumen"><svg class="i" data-i="grid"></svg>Resumen</a>
       <a href="#telefonia" data-p="telefonia"><svg class="i" data-i="phone"></svg>Telefonía</a>
       <a href="#chat-video" data-p="chat-video"><svg class="i" data-i="msg"></svg>Chat y video</a>
-      <a href="#nube" data-p="nube"><svg class="i" data-i="cloud"></svg>Nube privada</a>
-      <a href="#asistente" data-p="asistente"><svg class="i" data-i="spark"></svg>Asistente IA</a>
+      <a href="#nube" data-p="nube"><svg class="i" data-i="cloud"></svg>Documentos</a>
     </nav>
-    <div class="nav-title">OPERACIÓN</div>
-    <nav class="nav">
+    <div class="nav-title">Inteligencia artificial</div>
+    <nav class="nav" aria-label="Inteligencia artificial">
+      <a href="#asistente" data-p="asistente"><svg class="i" data-i="spark"></svg>Asistente IA</a>
+      <a href="#actas" data-p="actas"><svg class="i" data-i="file"></svg>Actas de reunión</a>
+    </nav>
+    <div class="nav-title">Administración</div>
+    <nav class="nav" aria-label="Administración">
       <a href="#operacion" data-p="operacion"><svg class="i" data-i="chart"></svg>Operación y SLA</a>
+      <a data-link="keycloak_cuenta" target="_blank" rel="noopener"><svg class="i" data-i="shield"></svg>Mi cuenta</a>
     </nav>
     <div class="side-foot">
-      <div class="ic"><svg class="i" data-i="globe"></svg></div>
-      <div><b>Proyecto TEL139</b><span>Equipo OpenPulse AI · PUCP</span></div>
+      <a href="/" class="side-about"><svg class="i" data-i="globe"></svg>Acerca de OpenPulse</a>
     </div>
   </aside>
 
   <div class="main">
     <header class="top">
-      <button class="btn sm menu-btn" id="menuBtn" aria-label="Menú"><svg class="i" data-i="menu"></svg></button>
+      <button class="btn sm menu-btn" id="menuBtn" aria-label="Abrir menú" aria-controls="side" aria-expanded="false"><svg class="i" data-i="menu"></svg></button>
       <div class="crumbs"><span>Espacio Andes &nbsp;›&nbsp; </span><b id="crumb">Resumen</b></div>
       <div class="sp"></div>
+      <button class="btn sm theme-button" type="button" data-theme-toggle aria-label="Cambiar tema"><svg class="i" data-i="moon"></svg></button>
       <div id="userBox"></div>
     </header>
 
-    <main class="content">
+    <main class="content" id="workspace" tabindex="-1">
       <!-- acceso -->
       <section id="gate" class="card gate hidden">
         <img src="/static/logo.svg" alt="">
         <h2>Conecta tu cuenta</h2>
         <p>Inicia sesión con tu usuario del Estudio (Keycloak con doble factor). Es el mismo acceso de Nextcloud.</p>
-        <a class="btn mint" href="/auth/login"><svg class="i" data-i="login"></svg>Iniciar sesión con Keycloak</a>
+        <a class="btn mint" href="/login"><svg class="i" data-i="login"></svg>Iniciar sesión</a>
         <div id="gateErr" class="alert err hidden"></div>
       </section>
 
@@ -75,6 +84,11 @@
 
         <h2 class="sec">Herramientas de trabajo</h2>
         <p class="sub">Elige cómo quieres conectar con tu equipo.</p>
+        <div class="dashboard-metrics" aria-label="Resumen operativo">
+          <article class="card"><div class="ico g"><svg class="i" data-i="pulse"></svg></div><div><span>Servicios disponibles</span><b id="kpiServicios">—</b></div></article>
+          <article class="card"><div class="ico b"><svg class="i" data-i="users"></svg></div><div><span>Personas en el directorio</span><b id="kpiEquipo">—</b></div></article>
+          <article class="card"><div class="ico p"><svg class="i" data-i="phone"></svg></div><div><span>Mi extensión</span><b id="kpiExtension">—</b></div></article>
+        </div>
         <div class="grid g4">
           <a class="card tool" href="#telefonia"><div class="ico g"><svg class="i" data-i="phone"></svg></div><svg class="i chev" data-i="chev"></svg><h4>Telefonía IP</h4><p>Extensiones y prueba de eco</p></a>
           <a class="card tool" href="#chat-video"><div class="ico b"><svg class="i" data-i="video"></svg></div><svg class="i chev" data-i="chev"></svg><h4>Chat y video</h4><p>Conversaciones y salas de Talk</p></a>
@@ -98,14 +112,18 @@
       <!-- TELEFONIA -->
       <section data-page="telefonia" class="hidden">
         <h1 class="page">Telefonía IP</h1>
-        <p class="lead">Llama a tu equipo directamente desde el portal. La voz va cifrada de extremo a extremo hasta la central (DTLS-SRTP en el navegador, SRTP en Linphone).</p>
+        <p class="lead">Llama a tu equipo directamente desde el portal. La conexión de voz entre cada cliente y la central usa cifrado (DTLS-SRTP en el navegador y SRTP en Linphone).</p>
         <div class="card" style="margin-bottom:16px">
           <div class="card-h"><div class="ico g"><svg class="i" data-i="phone"></svg></div><div><h3>Teléfono del portal</h3><p>Llama y recibe llamadas desde el navegador (WebRTC)</p></div><div class="sp"></div><span class="pill wait" id="telEstado">Iniciando…</span></div>
           <div class="card-b">
             <form class="dial" id="telForm">
-              <input class="in" id="telNum" placeholder="Extensión: 1001 a 1005, o 600 para la prueba de eco" inputmode="numeric" autocomplete="off">
+              <input class="in" id="telNum" maxlength="4" pattern="[0-9]{3,4}" required aria-label="Extensión telefónica" placeholder="Extensión: 1001 a 1005, o 600 para la prueba de eco" inputmode="numeric" autocomplete="off">
               <button class="btn mint" id="telLlamar"><svg class="i" data-i="phone"></svg>Llamar</button>
             </form>
+            <details class="keypad-panel">
+              <summary>Mostrar teclado numérico</summary>
+              <div class="keypad" id="telTeclado" aria-label="Teclado numérico"></div>
+            </details>
             <p class="note" id="telNota" style="margin-top:12px">Tu extensión suena a la vez aquí y en Linphone: contesta donde prefieras. Si el portal no puede llamar, te ofrecerá abrir Linphone.</p>
           </div>
         </div>
@@ -162,15 +180,32 @@
 
       <!-- ASISTENTE -->
       <section data-page="asistente" class="hidden">
-        <h1 class="page">Asistente IA local</h1>
-        <p class="lead">Se ejecuta en el servidor del Estudio (<span data-modelo></span> + Whisper). Ningún dato sale a internet.</p>
+        <h1 class="page" id="assistantPageTitle">Asistente IA</h1>
+        <p class="lead" id="assistantPageLead">Consulta cómo usar la plataforma y prepara borradores para tu equipo.</p>
         <div class="tabs">
           <button data-tab="chat" class="on"><svg class="i" data-i="spark"></svg>Chat</button>
           <button data-tab="actas"><svg class="i" data-i="file"></svg>Actas de reunión</button>
         </div>
 
-        <div data-tabp="chat" class="card chat">
-          <div class="msgs" id="msgs">
+        <div data-tabp="chat" class="assistant-grid">
+          <aside class="card conversation-list" aria-label="Historial del asistente">
+            <button class="btn mint" type="button" id="chatClear"><svg class="i" data-i="plus"></svg>Nueva conversación</button>
+            <label class="f" for="chatSearch">Buscar conversaciones</label>
+            <input class="in" id="chatSearch" type="search" placeholder="Buscar por título" maxlength="100">
+            <ul id="chatHistory" aria-label="Conversaciones guardadas"></ul>
+          </aside>
+          <div class="card chat">
+          <header class="chat-header">
+            <div class="ico o"><svg class="i" data-i="spark"></svg></div>
+            <div class="who"><h2 id="chatTitle">Nueva conversación</h2><span id="chatProvider">IA local por defecto</span></div>
+            <div class="chat-actions" id="chatActions" hidden>
+              <button class="btn sm" id="chatRename" type="button" aria-label="Renombrar conversación" title="Renombrar"><svg class="i" data-i="edit"></svg></button>
+              <button class="btn sm" id="chatPin" type="button" aria-label="Fijar conversación" title="Fijar" aria-pressed="false"><svg class="i" data-i="pin"></svg></button>
+              <button class="btn sm" id="chatDelete" type="button" aria-label="Eliminar conversación" title="Eliminar"><svg class="i" data-i="trash"></svg></button>
+            </div>
+          </header>
+          <p class="chat-scope">Conoce el directorio y cómo funciona OpenPulse. Usa datos de prueba en las demostraciones.</p>
+          <div class="msgs" id="msgs" role="log" aria-label="Mensajes del asistente" aria-live="off">
             <div class="empty" id="chatEmpty">
               <div class="ico o"><svg class="i" data-i="spark"></svg></div>
               <b>¿En qué te ayudo?</b>
@@ -178,15 +213,19 @@
             </div>
           </div>
           <div class="chips" id="chips">
-            <button class="chip">¿Cuál es la extensión de Rosell?</button>
-            <button class="chip">Redacta un correo recordando a un cliente enviar sus comprobantes del mes</button>
-            <button class="chip">¿Cómo configuro Linphone con cifrado?</button>
+            <button class="chip">¿Cómo llamo desde el navegador?</button>
+            <button class="chip">Ayúdame a redactar un correo de seguimiento</button>
+            <button class="chip">¿Cómo reviso y publico un acta?</button>
           </div>
           <form class="composer" id="chatForm">
-            <textarea id="chatIn" placeholder="Escribe tu mensaje… (Enter para enviar, Shift+Enter para nueva línea)" rows="1"></textarea>
-            <button class="btn sm" type="button" id="chatClear" title="Nueva conversación"><svg class="i" data-i="trash"></svg></button>
+            <textarea id="chatIn" maxlength="4000" aria-label="Mensaje al asistente" placeholder="Escribe tu mensaje… (Enter para enviar, Shift+Enter para nueva línea)" rows="1"></textarea>
+
             <button class="btn mint" id="chatSend"><svg class="i" data-i="send"></svg>Enviar</button>
           </form>
+          <label id="chatExternalRow" class="chat-external" hidden><input type="checkbox" id="chatExternal"> Permitir proveedor externo para este envío</label>
+          <p id="chatExternalNotice" class="chat-notice" hidden></p>
+          <p id="chatStatus" class="chat-notice" role="status"></p>
+          </div>
         </div>
 
         <div data-tabp="actas" class="hidden">
@@ -200,16 +239,16 @@
             <div class="card-h"><div class="ico o"><svg class="i" data-i="mic"></svg></div><div><h3>Audio de la reunión</h3><p>WAV, MP3, M4A, OGG o WEBM · también puedes grabar aquí</p></div></div>
             <div class="card-b">
               <label class="f" for="actaTitulo">Título</label>
-              <input class="in" id="actaTitulo" placeholder="Ej.: Comité de cierre tributario – noviembre">
+              <input class="in" id="actaTitulo" maxlength="120" placeholder="Ej.: Comité de cierre tributario – noviembre">
               <label class="f">Audio</label>
-              <div class="drop" id="drop"><svg class="i" data-i="upload"></svg><div><b>Arrastra el audio aquí</b> o haz clic para elegirlo</div><div id="dropName" style="margin-top:6px"></div></div>
+              <button type="button" class="drop" id="drop"><svg class="i" data-i="upload"></svg><span><b>Arrastra el audio aquí</b> o haz clic para elegirlo</span><span id="dropName" style="display:block;margin-top:6px"></span></button>
               <input type="file" id="fileIn" accept="audio/*,video/webm,.m4a,.wav,.mp3,.ogg,.webm" class="hidden">
               <div style="display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap">
                 <button class="btn" id="recBtn" type="button"><svg class="i" data-i="mic"></svg>Grabar desde el micrófono</button>
                 <span id="recInfo" class="crumbs"></span>
               </div>
               <details style="margin-top:12px"><summary class="crumbs" style="cursor:pointer">…o pega el texto de la reunión (sin audio)</summary>
-                <textarea class="in" id="actaTexto" placeholder="Pega aquí la transcripción o el dictado" style="margin-top:8px"></textarea>
+                <textarea class="in" id="actaTexto" maxlength="24000" aria-label="Transcripción de la reunión" placeholder="Pega aquí la transcripción o el dictado" style="margin-top:8px"></textarea>
               </details>
               <div style="display:flex;gap:10px;align-items:center;margin-top:16px">
                 <button class="btn mint" id="genBtn"><svg class="i" data-i="spark"></svg>Generar borrador</button>
@@ -277,11 +316,11 @@
         <div class="grid g4">
           <div class="card card-b"><b>Jitter de voz</b><p class="sub">≤ 30 ms</p></div>
           <div class="card card-b"><b>Pérdida de paquetes</b><p class="sub">≤ 1 %</p></div>
-          <div class="card card-b"><b>Entrega de chat</b><p class="sub">≤ 2 s</p></div>
+          <div class="card card-b"><b>Entrega de chat</b><p class="sub">≤ 2 s (p95)</p></div>
           <div class="card card-b"><b>Cambio de presencia</b><p class="sub">≤ 5 s</p></div>
           <div class="card card-b"><b>Apertura de documentos</b><p class="sub">≤ 5 s en Collabora</p></div>
           <div class="card card-b"><b>Llamadas dentro de SLA</b><p class="sub">≥ 95 %</p></div>
-          <div class="card card-b"><b>Restauración (RTO)</b><p class="sub">&lt; 1 min</p></div>
+          <div class="card card-b"><b>Restauración (RTO)</b><p class="sub">≤ 4 h (meta)</p></div>
           <div class="card card-b"><b>Marcado DSCP voz</b><p class="sub">EF (46)</p></div>
         </div>
       </section>
