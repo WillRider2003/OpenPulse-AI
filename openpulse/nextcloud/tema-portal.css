@@ -1,0 +1,11 @@
+/* OpenPulse AI: Nextcloud se muestra dentro del portal, asi que se ve como parte de el.
+   La navegacion entre servicios la hace el menu del portal; aqui se ocultan los menus que la duplican. */
+:root {
+  --font-face: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --border-radius-large: 14px;
+  --border-radius-element: 10px;
+}
+#header { background: #0e1a18 !important; }
+#header .app-menu,
+#unified-search, .unified-search-menu,
+#contactsmenu, .contactsmenu { display: none !important; }

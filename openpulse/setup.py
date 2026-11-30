@@ -251,6 +251,15 @@ remove_existing=yes
                 if publico:
                     cliente["attributes"]["pkce.code.challenge.method"] = "S256"
                 self.kc("create", "clients", "-r", "openpulse", "-f", "-", datos=cliente)
+        # El token del portal también debe ser válido para Nextcloud (chat de Talk como la propia persona)
+        cliente_portal = json.loads(self.kc("get", "clients", "-r", "openpulse", "-q", "clientId=portal").stdout)[0]
+        mapeos = json.loads(self.kc("get", f"clients/{cliente_portal['id']}/protocol-mappers/models", "-r", "openpulse").stdout)
+        if not any(m.get("name") == "audiencia-nextcloud" for m in mapeos):
+            self.kc("create", f"clients/{cliente_portal['id']}/protocol-mappers/models", "-r", "openpulse", "-f", "-", datos={
+                "name": "audiencia-nextcloud", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+                "config": {"included.client.audience": "nextcloud", "access.token.claim": "true",
+                           "id.token.claim": "false", "introspection.token.claim": "true"},
+            })
         for _, usuario, nombre, apellido in EQUIPO:
             existente = json.loads(self.kc("get", "users", "-r", "openpulse",
                                           "-q", f"username={usuario}", "-q", "exact=true").stdout)
@@ -305,9 +314,23 @@ remove_existing=yes
         self.occ("security:certificates:import", "/tmp/openpulse-ca.pem")
         self.occ("user_oidc:provider", "Keycloak", "--clientid=nextcloud", "--clientsecret=" + secreto_oidc,
                  "--discoveryuri=" + self.config["KC_REALM_URL"] + "/.well-known/openid-configuration",
-                 "--mapping-uid=preferred_username", "--unique-uid=0")
+                 "--mapping-uid=preferred_username", "--unique-uid=0",
+                 "--check-bearer=1")  # el portal usa el token de Keycloak de la persona para su chat de Talk
         self.occ("theming:config", "name", "OpenPulse AI", opcional=True)
         self.occ("theming:config", "url", self.portal, opcional=True)
+        # Apariencia del portal (Nextcloud y Collabora se muestran dentro de el)
+        self.compose("cp", str(RAIZ / "portal" / "app" / "static" / "logo.svg"), "nextcloud:/tmp/openpulse-logo.svg", opcional=True)
+        for clave in ("logo", "logoheader", "favicon"):
+            self.occ("theming:config", clave, "/tmp/openpulse-logo.svg", opcional=True)
+        self.occ("theming:config", "color", "#0f8a5f", opcional=True)          # Nextcloud 29
+        self.occ("theming:config", "primary_color", "#0f8a5f", opcional=True)  # Nextcloud 30+
+        self.occ("theming:config", "background", "backgroundColor", opcional=True)
+        self.occ("theming:config", "disable-user-theming", "yes", opcional=True)
+        self.occ("app:install", "theming_customcss", opcional=True)
+        self.occ("app:enable", "theming_customcss", opcional=True)
+        self.compose("exec", "-T", "-u", "www-data", "nextcloud", "php", "occ", "config:app:set", "theming_customcss",
+                     "customcss", "--value=" + (RAIZ / "nextcloud" / "tema-portal.css").read_text(encoding="utf-8"),
+                     silencioso=True, opcional=True)
         enlace = {"1": {"id": 1, "name": "Portal OpenPulse", "url": self.portal,
                          "lang": "", "type": "link", "device": "", "icon": "external.svg",
                          "groups": [], "redirect": True}}

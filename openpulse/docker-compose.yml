@@ -146,6 +146,8 @@ services:
           create_host_path: false
       - ./asterisk/conf/generado/keys:/etc/asterisk/keys
       - asterisk_voicemail:/var/spool/asterisk/voicemail
+      - asterisk_grabaciones:/var/spool/asterisk/monitor   # grabaciones *3 (el portal las lee para generar actas)
+      - ./asterisk/conf/features.conf:/etc/asterisk/features.conf
       - ./asterisk/conf/extensions.conf:/etc/asterisk/extensions.conf
       - ./asterisk/conf/rtp.conf:/etc/asterisk/rtp.conf
       - ./asterisk/conf/http.conf:/etc/asterisk/http.conf
@@ -238,7 +240,9 @@ services:
         required: false
     volumes:
       - portal_data:/var/lib/openpulse
+      - asterisk_grabaciones:/var/lib/openpulse-grabaciones
     environment:
+      TZ: PET5   # hora de Lima (UTC-5, sin horario de verano) para nombres de reuniones y actas
       HOST_IP: ${HOST_IP}
       KC_REALM_URL: ${KC_REALM_URL:-http://${HOST_IP}:8081/realms/openpulse}
       KC_BACKCHANNEL_URL: ${KC_BACKCHANNEL_URL:-}
@@ -304,6 +308,7 @@ volumes:
   ldap_config:
   ldap_tls:
   asterisk_voicemail:
+  asterisk_grabaciones:
   caddy_data:
   caddy_config:
   kuma_data:

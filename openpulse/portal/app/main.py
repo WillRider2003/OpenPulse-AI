@@ -14,6 +14,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import time
 import urllib.error
@@ -23,6 +24,7 @@ from uuid import UUID
 
 import httpx
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import Path as ParamRuta
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from fastapi.staticfiles import StaticFiles
@@ -34,6 +36,7 @@ import conversaciones
 import llamadas
 import monitoreo
 import sesiones
+import talk_usuario
 
 # ------------------------------------------------------------------ configuracion
 HOST_IP = os.environ.get("HOST_IP", "localhost")
@@ -201,7 +204,7 @@ async def callback(request: Request, code: str = "", state: str = "", error: str
     }
     anterior = request.session.get("sid")
     request.session.clear()
-    request.session["sid"] = sesiones.crear(usuario, tokens.get("id_token", ""), anterior)
+    request.session["sid"] = sesiones.crear(usuario, tokens.get("id_token", ""), anterior, tokens)
     return RedirectResponse("/portal")
 
 
@@ -661,6 +664,168 @@ async def presencia(_: dict = Depends(usuario_actual)):
     vacio = {"estado": "offline", "icono": "", "mensaje": "", "en_llamada": False}
     return {"presencia": {p["nc"]: mapa.get(p["nc"], vacio) for p in EQUIPO},
             "hora": datetime.datetime.now().strftime("%H:%M:%S")}
+
+
+# ------------------------------------------------------------------ grabaciones de llamadas (*3 en Asterisk)
+GRAB_DIR = os.environ.get("GRABACIONES_DIR", "/var/lib/openpulse-grabaciones")
+# Asterisk (automixmon) antepone "auto-<epoch>-" al nombre; la hora del nombre esta en UTC
+GRAB_RE = re.compile(r"^(?:auto-\d+-)?llamada_(\d{8})-(\d{6})_(\d{3,6})-(\d{3,6})\.wav(?:\.wav)?$")
+GRAB_DIAS = int(os.environ.get("GRABACIONES_DIAS", "7"))   # retencion: se borran solas pasados N dias
+
+
+def _mi_extension(usuario: dict) -> str:
+    return next((p["ext"] for p in EQUIPO if usuario.get("usuario") in (p["kc"], p["nc"])), "")
+
+
+def _grabacion_permitida(nombre: str, usuario: dict):
+    m = GRAB_RE.match(nombre)
+    ext = _mi_extension(usuario)
+    if not m or not ext or ext not in (m.group(3), m.group(4)):
+        raise HTTPException(404, "Grabación no encontrada")
+    ruta = os.path.join(GRAB_DIR, nombre)
+    if not os.path.isfile(ruta):
+        raise HTTPException(404, "Grabación no encontrada")
+    return m, ruta
+
+
+@app.get("/api/grabaciones")
+def grabaciones(usuario: dict = Depends(usuario_actual)):
+    """Solo las grabaciones de llamadas en las que participó la persona (su extensión está en el nombre)."""
+    ext = _mi_extension(usuario)
+    nombres = {p["ext"]: p["nombre"] for p in EQUIPO}
+    lista = []
+    if ext and os.path.isdir(GRAB_DIR):
+        limite = time.time() - GRAB_DIAS * 86400
+        for nombre in os.listdir(GRAB_DIR):
+            m = GRAB_RE.match(nombre)
+            if not m:
+                continue
+            ruta = os.path.join(GRAB_DIR, nombre)
+            if os.path.getmtime(ruta) < limite:
+                try:
+                    os.remove(ruta)
+                except OSError:
+                    pass
+                continue
+            if ext not in (m.group(3), m.group(4)):
+                continue
+            otro = m.group(4) if m.group(3) == ext else m.group(3)
+            fecha = (datetime.datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M%S")
+                     .replace(tzinfo=datetime.timezone.utc).astimezone().replace(tzinfo=None))
+            tam = os.path.getsize(ruta)
+            lista.append({"nombre": nombre, "fecha": fecha.isoformat(), "con": nombres.get(otro, f"Ext. {otro}"),
+                          "ext_otro": otro, "segundos": max(0, round((tam - 44) / 16000)), "bytes": tam})
+    lista.sort(key=lambda x: x["fecha"], reverse=True)
+    return {"grabaciones": lista, "retencion_dias": GRAB_DIAS}
+
+
+@app.get("/api/grabaciones/{nombre}")
+def grabacion_audio(nombre: str, usuario: dict = Depends(usuario_actual)):
+    _, ruta = _grabacion_permitida(nombre, usuario)
+    return FileResponse(ruta, media_type="audio/wav", filename=nombre)
+
+
+@app.delete("/api/grabaciones/{nombre}", status_code=204)
+def grabacion_borrar(nombre: str, usuario: dict = Depends(usuario_actual)):
+    _, ruta = _grabacion_permitida(nombre, usuario)
+    try:
+        os.remove(ruta)
+    except OSError as e:
+        raise HTTPException(500, f"No se pudo borrar: {e}")
+    return Response(status_code=204)
+
+
+# ------------------------------------------------------------------ Talk como la propia persona (chat nativo)
+class MensajeTalk(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    texto: str = Field(min_length=1, max_length=4000)
+
+
+class DirectoTalk(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    usuario: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9._@-]+$")
+
+
+_TOKEN_SALA = r"^[a-z0-9]{4,32}$"
+
+
+async def _talk(request: Request, metodo: str, ruta: str, datos: dict | None = None,
+                params: dict | None = None, espera_s: float = 20):
+    sid = request.session.get("sid")
+    if not sid:
+        raise HTTPException(401, "Inicia sesion con Keycloak")
+    return await talk_usuario.ocs(sid, KC_BACKCHANNEL, KC_CLIENT_ID, NC_INTERNAL, metodo, ruta,
+                                  datos=datos, params=params, espera_s=espera_s)
+
+
+@app.get("/api/talk/diagnostico")
+async def talk_diagnostico(request: Request, _: dict = Depends(usuario_actual)):
+    _, datos = await _talk(request, "GET", "/ocs/v2.php/cloud/user")
+    return {"ok": True, "usuario_nextcloud": datos.get("id"), "nombre": datos.get("displayname")}
+
+
+@app.get("/api/talk/salas")
+async def talk_salas(request: Request, usuario: dict = Depends(usuario_actual)):
+    _, datos = await _talk(request, "GET", "/ocs/v2.php/apps/spreed/api/v4/room")
+    salas = [talk_usuario.sala(s) for s in datos or [] if s.get("type") in (1, 2, 3)]
+    # participantFlags solo describe la sesion de la API del portal; para saber si la persona ya esta en la
+    # llamada (desde el recuadro de Talk u otro dispositivo) se revisan los participantes de las salas con llamada
+    for s in salas:
+        if not s["en_llamada"]:
+            continue
+        try:
+            _, gente = await _talk(request, "GET", f"/ocs/v2.php/apps/spreed/api/v4/room/{s['token']}/participants")
+        except HTTPException:
+            continue
+        s["yo_en_llamada"] = any(p.get("actorType") == "users" and p.get("actorId") == usuario.get("usuario")
+                                 and int(p.get("inCall") or 0) > 0 for p in gente or [])
+    salas.sort(key=lambda x: (not x["en_llamada"], -x["actividad"]))
+    return {"salas": salas, "no_leidos": sum(x["no_leidos"] for x in salas),
+            "llamadas": [x for x in salas if x["en_llamada"] and not x["yo_en_llamada"]]}
+
+
+@app.get("/api/talk/salas/{token}/mensajes")
+async def talk_mensajes(request: Request, token: str = ParamRuta(pattern=_TOKEN_SALA), desde: int = 0,
+                        esperar: bool = False, _: dict = Depends(usuario_actual)):
+    if desde and esperar:
+        params = {"lookIntoFuture": 1, "lastKnownMessageId": desde, "timeout": 20, "setReadMarker": 1, "limit": 100}
+    else:
+        params = {"lookIntoFuture": 0, "limit": 60, "setReadMarker": 1}
+    estado, datos = await _talk(request, "GET", f"/ocs/v2.php/apps/spreed/api/v1/chat/{token}", params=params, espera_s=22)
+    if estado == 304:
+        return {"mensajes": []}
+    mensajes = [talk_usuario.mensaje(m) for m in datos or []]
+    mensajes.sort(key=lambda m: m["id"] or 0)
+    return {"mensajes": mensajes}
+
+
+@app.post("/api/talk/salas/{token}/mensajes")
+async def talk_enviar(request: Request, cuerpo: MensajeTalk, token: str = ParamRuta(pattern=_TOKEN_SALA),
+                      _: dict = Depends(usuario_actual)):
+    _, m = await _talk(request, "POST", f"/ocs/v2.php/apps/spreed/api/v1/chat/{token}", datos={"message": cuerpo.texto})
+    return {"mensaje": talk_usuario.mensaje(m or {})}
+
+
+@app.get("/api/talk/salas/{token}/transcripcion")
+async def talk_transcripcion(request: Request, token: str = ParamRuta(pattern=_TOKEN_SALA),
+                             _: dict = Depends(usuario_actual)):
+    """Texto del chat (ultimos 200 mensajes) para que la IA redacte un resumen o acta."""
+    _, datos = await _talk(request, "GET", f"/ocs/v2.php/apps/spreed/api/v1/chat/{token}",
+                           params={"lookIntoFuture": 0, "limit": 200, "setReadMarker": 0})
+    mensajes = sorted((talk_usuario.mensaje(m) for m in datos or []), key=lambda m: m["id"] or 0)
+    lineas = [f"[{datetime.datetime.fromtimestamp(m['fecha']):%d/%m %H:%M}] {m['nombre']}: {m['texto']}"
+              for m in mensajes if not m["sistema"] and m["texto"].strip()]
+    texto = "\n".join(lineas)
+    while len(texto) > 23500 and lineas:   # limite del flujo de actas: se conservan los mensajes mas recientes
+        lineas.pop(0)
+        texto = "\n".join(lineas)
+    return {"texto": texto, "mensajes": len(lineas)}
+
+
+@app.post("/api/talk/directo")
+async def talk_directo(request: Request, cuerpo: DirectoTalk, _: dict = Depends(usuario_actual)):
+    _, s = await _talk(request, "POST", "/ocs/v2.php/apps/spreed/api/v4/room", datos={"roomType": 1, "invite": cuerpo.usuario})
+    return {"sala": talk_usuario.sala(s or {})}
 
 
 @app.exception_handler(HTTPException)

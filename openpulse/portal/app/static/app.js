@@ -135,9 +135,10 @@ function ir() {
   menuAbierto(false);
   if (pagina === "operacion" || pagina === "resumen") cargarEstado();
   if (pagina === "operacion") cargarMonitoreo();
-  if (pagina === "telefonia") cargarLlamadas();
+  if (pagina === "telefonia") { cargarLlamadas(); cargarGrabaciones(); }
   if (pagina === "resumen" || pagina === "telefonia" || pagina === "chat-video") cargarPresencia();
-  if (pagina === "chat-video") cargarReunionesHoy();
+  if (pagina === "chat-video") { cargarReunionesHoy(); cargarSalas(); }
+  if (pagina === "nube" && !$("#nubeFrame").getAttribute("src")) $("#nubeFrame").src = S.cfg.enlaces.archivos;
   window.scrollTo(0, 0);
 }
 
@@ -242,6 +243,7 @@ async function iniciar() {
   prepararTeclado();
   iniciarTelefono();
   iniciarTalk();
+  iniciarChatNativo();
   $$("[data-refresh]").forEach((b) => { b.onclick = () => {
     cargarEstado();
     if (location.hash === "#operacion") cargarMonitoreo();
@@ -833,7 +835,7 @@ function pintarAcuerdos() {
         <div><label class="f">Responsable</label><textarea class="in" data-k="responsable" rows="1">${esc(a.responsable)}</textarea></div>
         <div><label class="f">Fecha</label><textarea class="in" data-k="fecha" rows="1">${esc(a.fecha)}</textarea></div>
       </div>
-      <div class="cita">Cita del audio: “${esc(a.cita)}”</div>
+      <div class="cita">Cita de la fuente: “${esc(a.cita)}”</div>
     </div>`).join("");
   $("#acBody").innerHTML = html || `<p class="crumbs">No se identificaron acuerdos explícitos.</p>`;
   $$("#acBody textarea").forEach((t) => { ajustarAlto(t); t.addEventListener("input", () => ajustarAlto(t)); });
@@ -965,18 +967,27 @@ function botonesCompartir(nombre, url) {
   </div>`;
 }
 
+// Talk se muestra dentro del portal (iframe); Caddy permite que Nextcloud se incruste solo aqui (:8445)
+function abrirTalkAqui(url, titulo, desplazar = true) {
+  const marco = $("#talkFrame");
+  $("#talkTitulo").textContent = titulo || "Conversaciones";
+  $("#talkNueva").href = url;
+  if (marco.dataset.url !== url) { marco.dataset.url = url; marco.src = url; }
+  marco.dataset.token = (url.match(/\/call\/([a-z0-9]+)/i) || [])[1] || "";
+  $("#talkPanel").classList.remove("hidden");
+  if (!desplazar) return;
+  if (location.hash !== "#chat-video") location.hash = "#chat-video";
+  setTimeout(() => $("#talkPanel").scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+}
+
 function iniciarTalk() {
-  // La ventana se abre en el clic (si no, el navegador la bloquea) y se le asigna la URL al recibirla
-  const abrirCon = async (boton, pedir) => {
-    const ventana = window.open("about:blank", "_blank");
-    if (ventana) ventana.opener = null;
+  const abrirCon = async (boton, pedir, titulo) => {
     boton.disabled = true;
     try {
       const r = await pedir();
-      if (ventana) ventana.location.href = r.url_acceso || r.url; else location.href = r.url_acceso || r.url;
+      abrirTalkAqui(r.url_acceso || r.url, titulo(r));
       return r;
     } catch (e) {
-      if (ventana) ventana.close();
       mostrarError("#reunionInfo", e.message);
       $("#reunionInfo").className = "alert err";
     } finally {
@@ -986,14 +997,25 @@ function iniciarTalk() {
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-copiar-inv]");
     if (b) { e.preventDefault(); copiarTexto(b.dataset.copiarInv, b, "Invitación copiada"); }
+    const t = e.target.closest("[data-talk-url]");
+    if (t) { e.preventDefault(); abrirTalkAqui(t.dataset.talkUrl, t.dataset.talkTitulo); }
   });
-  $("#btnSalaActas").onclick = () => abrirCon($("#btnSalaActas"), () => api("/api/talk/sala-actas"));
+  $("#talkGrabar").onclick = alternarGrabacionReunion;
+  $("#nubeInicio").onclick = () => { $("#nubeFrame").src = S.cfg.enlaces.archivos; };
+  $("#talkCerrar").onclick = () => {
+    if (GR.rec?.state === "recording") GR.rec.stop();   // al cerrar la reunión, la grabación se procesa sola
+    const marco = $("#talkFrame");
+    marco.src = "about:blank";
+    delete marco.dataset.url;
+    $("#talkPanel").classList.add("hidden");
+  };
+  $("#btnSalaActas").onclick = () => abrirCon($("#btnSalaActas"), () => api("/api/talk/sala-actas"), () => `Sala «${S.cfg.sala_actas}»`);
   $("#btnReunion").onclick = async () => {
-    const r = await abrirCon($("#btnReunion"), () => api("/api/talk/reunion", { method: "POST" }));
+    const r = await abrirCon($("#btnReunion"), () => api("/api/talk/reunion", { method: "POST" }), (x) => x.nombre);
     if (!r) return;
     const info = $("#reunionInfo");
     info.className = "alert ok";
-    info.innerHTML = `Sala creada: <b>${esc(r.nombre)}</b>. Pulsa <b>Iniciar llamada</b> en Talk. Enlace para invitar a un cliente (no necesita cuenta):
+    info.innerHTML = `Sala creada: <b>${esc(r.nombre)}</b>. Pulsa <b>Iniciar llamada</b> en el recuadro de Talk de abajo. Enlace para invitar a un cliente (no necesita cuenta):
       <div class="dial" style="margin-top:8px"><input class="in" id="reunionUrl" readonly value="${esc(r.url)}"><button class="btn sm" type="button" id="reunionCopiar">${icon("copy")}Copiar enlace</button></div>
       <div style="margin-top:8px">${botonesCompartir(r.nombre, r.url)}</div>`;
     $("#reunionCopiar").onclick = () => copiarTexto($("#reunionUrl").value, $("#reunionCopiar"), "Enlace copiado");
@@ -1024,7 +1046,7 @@ async function cargarReunionesHoy() {
       <div class="ico p">${icon("video")}</div>
       <div class="who"><b>${esc(r.nombre)}</b><span><a class="link" href="${esc(r.url_acceso || r.url)}" target="_blank" rel="noopener">${esc(r.url)}</a>${r.hora ? ` · última actividad ${esc(r.hora)}` : ""}</span></div>
       <div class="share-acts">
-        <a class="btn sm mint" href="${esc(r.url_acceso || r.url)}" target="_blank" rel="noopener">${icon("ext")}Abrir</a>
+        <button class="btn sm mint" type="button" data-talk-url="${esc(r.url_acceso || r.url)}" data-talk-titulo="${esc(r.nombre)}">${icon("video")}Abrir aquí</button>
         ${botonesCompartir(r.nombre, r.url)}
       </div>
     </div>`).join("");
@@ -1048,7 +1070,7 @@ async function cargarPresencia() {
     return `<div class="row">
       <div class="av" style="background:${bg};color:${fg};position:relative">${esc(iniciales(p.nombre))}<span class="pres-dot" style="background:${color}"></span></div>
       <div class="who"><b>${esc(p.nombre)}${yo ? '<span class="me">TÚ</span>' : ""}</b><span style="color:${color};font-weight:600">${esc(txt)}</span>${msg ? `<span> · ${esc(msg)}</span>` : ""}</div>
-      ${yo ? "" : `<a class="btn sm" href="${esc(S.cfg.enlaces.nextcloud_https)}/apps/spreed/?callUser=${encodeURIComponent(p.nc)}" target="_blank" rel="noopener">${icon("msg")}Chat</a>
+      ${yo ? "" : `<button class="btn sm" type="button" data-chat-con="${esc(p.nc)}">${icon("msg")}Chat</button>
       <button class="btn sm" data-llamar="${esc(p.ext)}">${icon("phone")}Llamar</button>`}
     </div>`;
   }).join("");
@@ -1135,6 +1157,7 @@ function avisoSinTelefono(ext) {
 function nuevaSesion(s) {
   if (T.sesion) { s.terminate({ status_code: 486, reason_phrase: "Busy Here" }); return; }
   T.sesion = s;
+  T.grabando = false; T.grabo = false;
   const entrante = s.direction === "incoming";
   if (entrante) {
     const id = s.remote_identity;
@@ -1178,6 +1201,7 @@ function fin(msg) {
   }
   barra("fin", msg);
   setTimeout(() => { if (!T.sesion) $("#callBar").classList.add("hidden"); }, 3000);
+  if (T.grabo) { T.grabo = false; T.grabando = false; setTimeout(avisarGrabacion, 2500); }
 }
 
 async function cargarLlamadas() {
@@ -1223,7 +1247,7 @@ function barra(estado, msg = "") {
   if (estado === "entrante") {
     botones = `<button class="btn mint" id="cbContestar">${icon("phone")}Contestar</button><button class="btn danger" id="cbColgar">Rechazar</button>`;
   } else if (estado === "en_llamada") {
-    botones = `<button class="btn ghost-dark" id="cbMute">${icon("mic")}<span>Silenciar</span></button><button class="btn ghost-dark" id="cbDtmf" aria-expanded="false" aria-controls="cbTonos">Teclado</button><button class="btn danger" id="cbColgar">${icon("phone")}Colgar</button>`;
+    botones = `<button class="btn ghost-dark" id="cbMute">${icon("mic")}<span>Silenciar</span></button><button class="btn ghost-dark${T.grabando ? " grabando" : ""}" id="cbGrabar" title="Graba la llamada (*3) para generar el acta con la IA">${icon(T.grabando ? "stop" : "spark")}<span>${T.grabando ? "Detener" : "Grabar"}</span></button><button class="btn ghost-dark" id="cbDtmf" aria-expanded="false" aria-controls="cbTonos">Teclado</button><button class="btn danger" id="cbColgar">${icon("phone")}Colgar</button>`;
   } else if (estado !== "fin") {
     botones = `<button class="btn danger" id="cbColgar">${icon("phone")}Colgar</button>`;
   }
@@ -1231,7 +1255,7 @@ function barra(estado, msg = "") {
       <div><b>${esc(T.quien)}</b><span>${esc(textos[estado])}${estado === "en_llamada" ? ' · <span id="cbT">0:00</span>' : ""}</span></div></div>
     ${estado === "en_llamada" ? `<p class="cb-quality" id="cbCalidad">Esperando estadísticas RTP…</p>
       <div class="cb-dtmf" id="cbTonos" hidden>${[..."123456789*0#"].map(t => `<button type="button" class="btn ghost-dark" data-tono="${t}">${t}</button>`).join("")}</div>
-      <p id="cbDtmfEstado" class="cb-quality" role="status"></p>` : ""}
+      <p id="cbDtmfEstado" class="cb-quality" role="status">${T.grabando ? '<span class="rec"><span class="dot"></span>Grabando la llamada · ambas partes oyen un pitido cada 15 s</span>' : ""}</p>` : ""}
     <div class="cb-acts">${botones}</div>`;
   b.classList.remove("hidden");
   const colgar = $("#cbColgar");
@@ -1256,6 +1280,16 @@ function barra(estado, msg = "") {
         $("#cbDtmfEstado").textContent = "Tono enviado";
       } catch (_) { $("#cbDtmfEstado").textContent = "No se pudo enviar el tono. Comprueba que la llamada esté conectada."; }
     }; });
+    $("#cbGrabar").onclick = () => {
+      try {
+        const disponible = sesion.connection?.getSenders().some(sender => sender.track?.kind === "audio" && sender.dtmf?.canInsertDTMF);
+        if (!disponible) throw new Error("DTMF no negociado");
+        sesion.sendDTMF("*3", { transportType: "RFC2833", duration: 160, interToneGap: 120 });   // automixmon de Asterisk
+        T.grabando = !T.grabando;
+        if (T.grabando) T.grabo = true;
+        barra("en_llamada");
+      } catch (_) { $("#cbDtmfEstado").textContent = "No se pudo activar la grabación. Comprueba que la llamada esté conectada."; }
+    };
     clearInterval(T.timer);
     let siguienteCalidad = 0;
     T.timer = setInterval(() => {
@@ -1281,6 +1315,428 @@ function tono(activar) {
     };
     sonar();
     T.tono = { ctx, iv: setInterval(sonar, 3000) };
+  } catch (_) { /* sin audio: solo aviso visual */ }
+}
+
+/* ------------------------------------------------------------------ chat nativo (Talk como la propia persona) */
+const CH = { salas: [], activa: null, ultimo: 0, gen: 0, ids: new Set(), previos: null,
+  llamadas: new Map(), ignoradas: new Set(), timbre: null };
+
+const miUid = () => S.yo?.usuario?.usuario || "";
+const personaDe = (uid) => S.cfg.equipo.find((p) => p.nc === uid);
+const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
+const enChat = () => location.hash === "#chat-video" && !document.hidden;
+
+function iniciarChatNativo() {
+  const sel = $("#chatNuevo");
+  S.cfg.equipo.filter((p) => p.nc !== miUid()).forEach((p) => sel.add(new Option(p.nombre, p.nc)));
+  sel.onchange = async () => { const uid = sel.value; sel.value = ""; if (uid) await chatCon(uid); };
+  $("#chatForm").onsubmit = (e) => { e.preventDefault(); enviarMensaje(); };
+  $("#chatTexto").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviarMensaje(); }
+  });
+  $("#chatTexto").addEventListener("input", (e) => { e.target.style.height = "auto"; e.target.style.height = Math.min(e.target.scrollHeight, 140) + "px"; });
+  document.addEventListener("click", (e) => {
+    const s = e.target.closest("[data-chat-sala]");
+    if (s) { e.preventDefault(); abrirSala(s.dataset.chatSala); pedirPermisoAvisos(); }
+    const c = e.target.closest("[data-chat-con]");
+    if (c) { e.preventDefault(); chatCon(c.dataset.chatCon); }
+    const v = e.target.closest("[data-video-sala]");
+    if (v) { e.preventDefault(); unirseVideo(v.dataset.videoSala); }
+    const r = e.target.closest("[data-resumir-sala]");
+    if (r) { e.preventDefault(); resumirSala(r.dataset.resumirSala, r); }
+  });
+  cargarSalas();
+  setInterval(cargarSalas, 6000);
+}
+
+async function cargarSalas() {
+  let d;
+  try { d = await api("/api/talk/salas"); } catch (e) {
+    $("#chatSalas").innerHTML = `<div class="row crumbs">No se pudo conectar con Talk: ${esc(e.message)}
+      <a class="btn sm mint" style="margin-top:8px" href="/auth/login">Reconectar chat</a></div>`;
+    return;
+  }
+  avisarNovedades(d);
+  CH.salas = d.salas;
+  pintarSalas();
+  pintarContador(d.no_leidos);
+  if (CH.activa) pintarCabecera();
+}
+
+function pintarContador(n) {
+  const a = $('.nav a[data-p="chat-video"]');
+  let b = a.querySelector(".nav-badge");
+  if (!n) { if (b) b.remove(); document.title = "OpenPulse AI"; return; }
+  if (!b) { b = document.createElement("span"); b.className = "nav-badge"; a.append(b); }
+  b.textContent = n > 99 ? "99+" : String(n);
+  document.title = `(${n}) OpenPulse AI`;
+}
+
+function avatarSala(s, i) {
+  const [bg, fg] = PALETA[i % PALETA.length];
+  if (s.tipo === 1) return `<div class="av" style="background:${bg};color:${fg}">${esc(iniciales(s.nombre))}</div>`;
+  return `<div class="av" style="background:${bg};color:${fg}">${icon(s.tipo === 3 ? "video" : "users")}</div>`;
+}
+
+function pintarSalas() {
+  const cont = $("#chatSalas");
+  if (!CH.salas.length) { cont.innerHTML = `<div class="row crumbs">Aún no tienes conversaciones. Elige a alguien en «+ Nuevo chat».</div>`; return; }
+  cont.innerHTML = CH.salas.map((s, i) => {
+    const u = s.ultimo;
+    const prev = u ? (u.sistema ? u.texto : `${u.nombre}: ${u.texto}`) : "";
+    return `<button type="button" class="chat-sala${s.token === CH.activa ? " on" : ""}" data-chat-sala="${esc(s.token)}">
+      ${avatarSala(s, i)}
+      <span class="cs-txt"><b>${esc(s.nombre)}</b><small>${s.en_llamada ? `${icon("video")} Videollamada en curso` : esc(prev)}</small></span>
+      ${s.no_leidos ? `<span class="cs-badge${s.mencion ? " men" : ""}">${s.no_leidos}</span>` : ""}
+    </button>`;
+  }).join("");
+}
+
+function pintarCabecera() {
+  const s = CH.salas.find((x) => x.token === CH.activa);
+  if (!s) return;
+  const p = s.tipo === 1 ? personaDe(s.contraparte) : null;
+  const e = p ? S.presencia[p.nc] : null;
+  const [txt, color] = e ? (ESTADOS[e.en_llamada ? "llamada" : e.estado] || ESTADOS.offline) : ["", ""];
+  const sub = p ? `<span style="color:${color}">${esc(txt || p.rol)}</span>` : `<span>${s.tipo === 3 ? "Sala pública" : "Grupo"}</span>`;
+  $("#chatCab").innerHTML = `<div class="who"><b>${esc(s.nombre)}</b>${sub}</div><div class="sp"></div>
+    ${p ? `<button class="btn sm" type="button" data-llamar="${esc(p.ext)}">${icon("phone")}Llamar</button>` : ""}
+    <button class="btn sm" type="button" data-resumir-sala="${esc(s.token)}" title="La IA local redacta un resumen con acuerdos a partir del chat">${icon("spark")}Resumir con IA</button>
+    <button class="btn sm mint" type="button" data-video-sala="${esc(s.token)}">${icon("video")}${s.en_llamada ? "Unirme a la videollamada" : "Videollamada"}</button>`;
+}
+
+async function chatCon(uid) {
+  try {
+    const r = await api("/api/talk/directo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ usuario: uid }) });
+    if (location.hash !== "#chat-video") location.hash = "#chat-video";
+    await cargarSalas();
+    abrirSala(r.sala.token);
+  } catch (e) {
+    aviso({ titulo: "No se pudo abrir el chat", texto: e.message, icono: "alert" });
+  }
+}
+
+const hora = (t) => new Date(t * 1000).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" });
+
+function agregarMensajes(lista) {
+  const cont = $("#chatMsgs");
+  const abajo = cont.scrollHeight - cont.scrollTop - cont.clientHeight < 80;
+  let anterior = cont.lastElementChild?.dataset.autor || "";
+  for (const m of lista) {
+    if (!m.id || CH.ids.has(m.id)) continue;
+    CH.ids.add(m.id);
+    CH.ultimo = Math.max(CH.ultimo, m.id);
+    const el = document.createElement("div");
+    if (m.sistema) {
+      el.className = "msg sis";
+      el.innerHTML = `<span>${esc(m.texto)} · ${hora(m.fecha)}</span>`;
+      anterior = "";
+    } else {
+      const mio = m.autor === miUid();
+      el.className = `msg${mio ? " mio" : ""}`;
+      el.dataset.autor = m.autor;
+      el.innerHTML = `${!mio && anterior !== m.autor ? `<b>${esc(m.nombre)}</b>` : ""}<p>${esc(m.texto)}</p><time>${hora(m.fecha)}</time>`;
+      anterior = m.autor;
+    }
+    cont.append(el);
+  }
+  if (abajo || lista.some((m) => m.autor === miUid())) cont.scrollTop = cont.scrollHeight;
+}
+
+async function abrirSala(token) {
+  CH.activa = token; CH.ultimo = 0; CH.ids.clear();
+  const gen = ++CH.gen;
+  pintarSalas(); pintarCabecera();
+  $("#chatMsgs").innerHTML = `<div class="crumbs" style="padding:16px">Cargando mensajes…</div>`;
+  ["#chatTexto", "#chatEnviar"].forEach((s) => { $(s).disabled = false; });
+  let d;
+  try { d = await api(`/api/talk/salas/${encodeURIComponent(token)}/mensajes`); } catch (e) {
+    $("#chatMsgs").innerHTML = `<div class="crumbs" style="padding:16px">No se pudieron leer los mensajes: ${esc(e.message)}</div>`;
+    return;
+  }
+  if (gen !== CH.gen) return;
+  $("#chatMsgs").innerHTML = "";
+  agregarMensajes(d.mensajes);
+  $("#chatMsgs").scrollTop = $("#chatMsgs").scrollHeight;
+  const s = CH.salas.find((x) => x.token === token);
+  if (s) { s.no_leidos = 0; pintarSalas(); pintarContador(CH.salas.reduce((a, x) => a + x.no_leidos, 0)); }
+  $("#chatTexto").focus();
+  escuchar(gen);
+}
+
+async function escuchar(gen) {
+  // Espera larga (long polling) de Talk: el mensaje aparece apenas llega, sin recargar
+  while (gen === CH.gen) {
+    if (!enChat() || !CH.ultimo) { await dormir(2500); if (!CH.ultimo && enChat() && gen === CH.gen) await recargarSala(gen); continue; }
+    try {
+      const d = await api(`/api/talk/salas/${encodeURIComponent(CH.activa)}/mensajes?desde=${CH.ultimo}&esperar=1`);
+      if (gen !== CH.gen) return;
+      agregarMensajes(d.mensajes);
+    } catch (_) { await dormir(4000); }
+  }
+}
+
+async function recargarSala(gen) {
+  try {
+    const d = await api(`/api/talk/salas/${encodeURIComponent(CH.activa)}/mensajes`);
+    if (gen === CH.gen) agregarMensajes(d.mensajes);
+  } catch (_) { /* reintenta en la siguiente vuelta */ }
+}
+
+async function enviarMensaje() {
+  const caja = $("#chatTexto");
+  const texto = caja.value.trim();
+  if (!texto || !CH.activa) return;
+  caja.value = ""; caja.style.height = "auto";
+  try {
+    const r = await api(`/api/talk/salas/${encodeURIComponent(CH.activa)}/mensajes`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ texto }),
+    });
+    agregarMensajes([r.mensaje]);
+  } catch (e) {
+    caja.value = texto;
+    aviso({ titulo: "No se envió el mensaje", texto: e.message, icono: "alert" });
+  }
+}
+
+function unirseVideo(token) {
+  const s = CH.salas.find((x) => x.token === token);
+  quitarAviso(`llamada-${token}`);
+  abrirTalkAqui(`${S.cfg.enlaces.nextcloud_https}/call/${token}`, `Videollamada · ${s ? s.nombre : "Talk"}`);
+}
+
+/* IA: resumen del chat y grabación de la reunión -> flujo de actas (Whisper + Ollama, todo local) */
+function llevarAActa(titulo, { texto = "", archivo = null, irAhora = true } = {}) {
+  reiniciarActa();
+  $("#actaTitulo").value = titulo;
+  if (archivo) elegirArchivo(archivo); else $("#actaTexto").value = texto;
+  if (irAhora) location.hash = "#actas";
+  return generarActa();
+}
+
+async function resumirSala(token, boton) {
+  const s = CH.salas.find((x) => x.token === token);
+  boton.disabled = true;
+  try {
+    const r = await api(`/api/talk/salas/${encodeURIComponent(token)}/transcripcion`);
+    if (!r.mensajes) { aviso({ titulo: "No hay mensajes para resumir", texto: "Esta conversación aún no tiene mensajes escritos.", icono: "alert" }); return; }
+    llevarAActa(`Resumen del chat «${s ? s.nombre : "Talk"}» · ${new Date().toLocaleDateString("es-PE")}`, { texto: r.texto });
+  } catch (e) {
+    aviso({ titulo: "No se pudo leer el chat", texto: e.message, icono: "alert" });
+  } finally { boton.disabled = false; }
+}
+
+const GR = { rec: null, flujos: [], ctx: null, trozos: [], t0: 0, timer: null, token: "", titulo: "" };
+
+async function avisarEnSala(token, texto) {
+  if (!token) return;
+  try {
+    await api(`/api/talk/salas/${encodeURIComponent(token)}/mensajes`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ texto }),
+    });
+  } catch (_) { /* el aviso en el chat es informativo */ }
+}
+
+async function alternarGrabacionReunion() {
+  if (GR.rec && GR.rec.state === "recording") { GR.rec.stop(); return; }
+  if (!navigator.mediaDevices?.getDisplayMedia || !window.MediaRecorder) {
+    await dialogo({ titulo: "Grabación no disponible", texto: "Usa Chrome o Edge actualizados por HTTPS para grabar la reunión.", soloAviso: true });
+    return;
+  }
+  const ok = await dialogo({ titulo: "Grabar la reunión",
+    texto: "Se grabará el audio de esta pestaña (los demás participantes) y tu micrófono. En la ventana que aparece elige «Esta pestaña» y activa «Compartir audio de la pestaña». Se avisará en el chat de la sala que la reunión se está grabando; al detener, la IA local redacta el acta y tú la revisas antes de publicarla.",
+    aceptar: "Empezar" });
+  if (!ok) return;
+  let pantalla;
+  try {
+    pantalla = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true, preferCurrentTab: true, selfBrowserSurface: "include", systemAudio: "include" });
+  } catch (_) { return; }
+  if (!pantalla.getAudioTracks().length) {
+    pantalla.getTracks().forEach((t) => t.stop());
+    await dialogo({ titulo: "Falta el audio de la pestaña", texto: "Vuelve a intentarlo y activa «Compartir audio de la pestaña» al elegir esta pestaña.", soloAviso: true });
+    return;
+  }
+  let mic = null;
+  try { mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true } }); } catch (_) { /* solo la pestaña */ }
+  const ctx = new AudioContext();
+  const destino = ctx.createMediaStreamDestination();
+  ctx.createMediaStreamSource(new MediaStream(pantalla.getAudioTracks())).connect(destino);
+  if (mic) ctx.createMediaStreamSource(mic).connect(destino);
+  const tipo = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg"].find((t) => MediaRecorder.isTypeSupported(t)) || "";
+  Object.assign(GR, { ctx, flujos: [pantalla, mic].filter(Boolean), trozos: [], t0: Date.now(),
+    token: $("#talkFrame").dataset.token || "", titulo: $("#talkTitulo").textContent || "Reunión" });
+  GR.rec = new MediaRecorder(destino.stream, tipo ? { mimeType: tipo } : undefined);
+  GR.rec.ondataavailable = (e) => { if (e.data.size) GR.trozos.push(e.data); };
+  GR.rec.onstop = terminarGrabacionReunion;
+  pantalla.getVideoTracks().forEach((t) => { t.onended = () => { if (GR.rec?.state === "recording") GR.rec.stop(); }; });
+  GR.rec.start(1000);
+  $("#talkGrabar").innerHTML = `${icon("stop")}Detener grabación`;
+  $("#talkGrabar").classList.add("on");
+  GR.timer = setInterval(() => {
+    const s = Math.round((Date.now() - GR.t0) / 1000);
+    $("#talkRecInfo").innerHTML = `<span class="rec"><span class="dot"></span>Grabando ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}</span>`;
+  }, 500);
+  avisarEnSala(GR.token, `🔴 ${S.yo.usuario.nombre} está grabando esta reunión para generar el acta con la IA local del Estudio (el audio no sale del servidor).`);
+}
+
+async function terminarGrabacionReunion() {
+  clearInterval(GR.timer);
+  GR.flujos.forEach((f) => f.getTracks().forEach((t) => t.stop()));
+  try { GR.ctx.close(); } catch (_) { /* ya cerrado */ }
+  $("#talkGrabar").innerHTML = `${icon("mic")}Grabar reunión`;
+  $("#talkGrabar").classList.remove("on");
+  $("#talkRecInfo").textContent = "";
+  const blob = new Blob(GR.trozos, { type: GR.rec.mimeType || "audio/webm" });
+  const ext = (blob.type.includes("ogg") ? "ogg" : "webm");
+  const nombre = `reunion_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.${ext}`;
+  avisarEnSala(GR.token, `⏹ Grabación detenida. El acta se revisará antes de publicarse en la sala «${S.cfg.sala_actas}».`);
+  GR.rec = null;
+  if (!blob.size) { aviso({ titulo: "La grabación quedó vacía", texto: "No se capturó audio.", icono: "alert" }); return; }
+  // La reunión sigue: el acta se genera en segundo plano y se avisa cuando está lista para revisar
+  const titulo = GR.titulo.replace(/^Videollamada · /, "Reunión · ") + ` · ${new Date().toLocaleDateString("es-PE")}`;
+  $("#talkRecInfo").innerHTML = `<span class="rec"><span class="spinner"></span>Generando el acta… puedes seguir en la reunión</span>`;
+  aviso({ id: "acta-proceso", titulo: "Generando el acta con la IA", texto: "Whisper transcribe y Ollama redacta. Te aviso cuando esté lista.", icono: "spark" });
+  await llevarAActa(titulo, { archivo: new File([blob], nombre, { type: blob.type }), irAhora: false });
+  $("#talkRecInfo").textContent = "";
+  quitarAviso("acta-proceso");
+  if (S.acta) {
+    aviso({ id: "acta-lista", fijo: true, icono: "check", titulo: "Acta lista para revisar", texto: titulo,
+      acciones: [["Revisar ahora", () => { location.hash = "#actas"; }, "mint"], ["Más tarde", () => {}, ""]] });
+  } else {
+    aviso({ id: "acta-lista", fijo: true, icono: "alert", titulo: "No se pudo generar el acta",
+      texto: $("#genErr").textContent || "Revisa que la IA esté encendida.",
+      acciones: [["Ver detalle", () => { location.hash = "#actas"; }, ""]] });
+  }
+}
+
+/* grabaciones de llamadas telefónicas (*3) -> acta con IA */
+async function cargarGrabaciones() {
+  const lista = $("#grabLista");
+  let d;
+  try { d = await api("/api/grabaciones"); } catch (e) { lista.innerHTML = `<li>No se pudieron leer las grabaciones: ${esc(e.message)}</li>`; return; }
+  lista.innerHTML = d.grabaciones.map((g) => `<li class="grab-item">
+      <div><b>Llamada con ${esc(g.con)}</b><span>${esc(new Date(g.fecha).toLocaleString("es-PE"))} · ${Math.floor(g.segundos / 60)}:${String(g.segundos % 60).padStart(2, "0")}</span></div>
+      <audio controls preload="none" src="/api/grabaciones/${encodeURIComponent(g.nombre)}"></audio>
+      <span class="grab-acts"><button class="btn sm mint" type="button" data-grab-acta="${esc(g.nombre)}" data-grab-con="${esc(g.con)}">${icon("spark")}Generar acta</button>
+      <button class="btn sm" type="button" data-grab-borrar="${esc(g.nombre)}" title="Borrar grabación">${icon("trash")}</button></span></li>`).join("")
+    || "<li>Aún no hay grabaciones. Durante una llamada pulsa «Grabar».</li>";
+}
+
+async function actaDeGrabacion(nombre, con) {
+  try {
+    const r = await fetch(`/api/grabaciones/${encodeURIComponent(nombre)}`, { credentials: "same-origin" });
+    if (!r.ok) throw new Error(await errorApi(r));
+    const blob = await r.blob();
+    llevarAActa(`Llamada con ${con} · ${new Date().toLocaleDateString("es-PE")}`, { archivo: new File([blob], nombre, { type: "audio/wav" }) });
+  } catch (e) { aviso({ titulo: "No se pudo abrir la grabación", texto: e.message, icono: "alert" }); }
+}
+
+async function avisarGrabacion() {
+  try {
+    const d = await api("/api/grabaciones");
+    const g = d.grabaciones[0];
+    if (!g || Date.now() - new Date(g.fecha).getTime() > 3 * 3600 * 1000) return;
+    aviso({ id: "grabacion-lista", fijo: true, icono: "mic", titulo: `Llamada con ${g.con} grabada`,
+      texto: "¿Generar el acta con la IA local? La revisas antes de publicarla.",
+      acciones: [["Generar acta", () => actaDeGrabacion(g.nombre, g.con), "mint"], ["Más tarde", () => {}, ""]] });
+    if (location.hash === "#telefonia") cargarGrabaciones();
+  } catch (_) { /* la grabación sigue en Telefonía */ }
+}
+
+document.addEventListener("click", async (e) => {
+  const a = e.target.closest("[data-grab-acta]");
+  if (a) { e.preventDefault(); actaDeGrabacion(a.dataset.grabActa, a.dataset.grabCon); return; }
+  const b = e.target.closest("[data-grab-borrar]");
+  if (b) {
+    e.preventDefault();
+    if (!(await dialogo({ titulo: "Borrar grabación", texto: "Se borrará el audio de esta llamada del servidor.", aceptar: "Borrar" }))) return;
+    try { await api(`/api/grabaciones/${encodeURIComponent(b.dataset.grabBorrar)}`, { method: "DELETE" }); } catch (err) { aviso({ titulo: "No se pudo borrar", texto: err.message, icono: "alert" }); }
+    cargarGrabaciones();
+  }
+  if (e.target.closest("#grabRefrescar")) cargarGrabaciones();
+});
+
+/* avisos globales: se ven en cualquier sección del portal */
+function avisarNovedades(d) {
+  const previos = CH.previos;
+  CH.previos = new Map(d.salas.map((s) => [s.token, s.no_leidos]));
+  if (previos) {
+    for (const s of d.salas) {
+      const antes = previos.get(s.token) ?? 0;
+      const viendo = s.token === CH.activa && enChat();
+      if (s.no_leidos > antes && !viendo && s.ultimo && !s.ultimo.sistema) {
+        aviso({ id: `msg-${s.token}`, titulo: s.tipo === 1 ? s.nombre : `${s.ultimo.nombre} · ${s.nombre}`, texto: s.ultimo.texto,
+          icono: "msg", acciones: [["Abrir", () => { location.hash = "#chat-video"; abrirSala(s.token); }, "mint"]] });
+      }
+    }
+  }
+  const activas = new Set();
+  const enRecuadro = !$("#talkPanel").classList.contains("hidden") ? $("#talkFrame").dataset.token : "";
+  for (const s of d.llamadas || []) {
+    const clave = `${s.token}:${s.llamada_desde}`;
+    activas.add(s.token);
+    // Quien inició o ya está en la llamada (en el recuadro de Talk) no recibe el aviso de "te está llamando"
+    if (s.token === enRecuadro) { CH.ignoradas.add(clave); quitarAviso(`llamada-${s.token}`); continue; }
+    if (CH.ignoradas.has(clave) || CH.llamadas.has(s.token)) continue;
+    CH.llamadas.set(s.token, clave);
+    aviso({ id: `llamada-${s.token}`, fijo: true, icono: "video",
+      titulo: s.tipo === 1 ? `${s.nombre} te está llamando` : `Videollamada en «${s.nombre}»`,
+      texto: s.tipo === 1 ? "Videollamada entrante" : "Hay una llamada en curso en esta conversación",
+      acciones: [["Unirme", () => unirseVideo(s.token), "mint"], ["Ignorar", () => CH.ignoradas.add(clave), ""]] });
+  }
+  for (const token of [...CH.llamadas.keys()]) if (!activas.has(token)) { CH.llamadas.delete(token); quitarAviso(`llamada-${token}`); }
+  timbreChat($$('#avisos [data-aviso^="llamada-"]').length > 0);
+}
+
+function aviso({ id = "", titulo, texto = "", icono = "msg", acciones = [], fijo = false }) {
+  const cont = $("#avisos");
+  let el = id ? cont.querySelector(`[data-aviso="${CSS.escape(id)}"]`) : null;
+  if (!el) { el = document.createElement("div"); el.className = "aviso"; if (id) el.dataset.aviso = id; cont.prepend(el); }
+  el.innerHTML = `<div class="aviso-ico">${icon(icono)}</div><div class="aviso-txt"><b>${esc(titulo)}</b><span>${esc(texto)}</span><div class="aviso-acts"></div></div>
+    <button class="aviso-x" type="button" aria-label="Cerrar aviso">×</button>`;
+  const acts = el.querySelector(".aviso-acts");
+  acciones.forEach(([txt, fn, clase]) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = `btn sm ${clase}`; b.textContent = txt;
+    b.onclick = () => { fn(); quitarAviso(el); };
+    acts.append(b);
+  });
+  el.querySelector(".aviso-x").onclick = () => {
+    if (id.startsWith("llamada-")) CH.ignoradas.add(CH.llamadas.get(id.slice(8)) || "");
+    quitarAviso(el);
+  };
+  clearTimeout(el._t);
+  if (!fijo) el._t = setTimeout(() => quitarAviso(el), 9000);
+  if (document.hidden && "Notification" in window && Notification.permission === "granted") {
+    try { new Notification(titulo, { body: texto, tag: id || undefined }); } catch (_) { /* sin notificación del sistema */ }
+  }
+}
+
+function quitarAviso(el) {
+  if (typeof el === "string") el = $(`#avisos [data-aviso="${CSS.escape(el)}"]`);
+  if (!el) return;
+  el.remove();
+  timbreChat($$('#avisos [data-aviso^="llamada-"]').length > 0);
+}
+
+function pedirPermisoAvisos() {
+  if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => {});
+}
+
+function timbreChat(activar) {
+  if (!activar) { if (CH.timbre) { clearInterval(CH.timbre.iv); CH.timbre.ctx.close(); CH.timbre = null; } return; }
+  if (CH.timbre) return;
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const sonar = () => [0, 0.18].forEach((t, i) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = i ? 784 : 659; g.gain.value = 0.06;
+      o.connect(g); g.connect(ctx.destination);
+      o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.16);
+    });
+    sonar();
+    CH.timbre = { ctx, iv: setInterval(sonar, 2000) };
   } catch (_) { /* sin audio: solo aviso visual */ }
 }
 

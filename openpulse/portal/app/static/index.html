@@ -6,7 +6,7 @@
   <title>OpenPulse AI · Portal</title>
   <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
   <script src="/static/theme.js"></script>
-  <link rel="stylesheet" href="/static/app.css?v=20261129-ta3">
+  <link rel="stylesheet" href="/static/app.css?v=20261130-grab">
 </head>
 <body>
 <a class="skip-link" href="#workspace">Saltar al contenido</a>
@@ -179,6 +179,10 @@
           </div>
         </div>
         <div class="card phone-history">
+          <div class="card-h"><div class="ico o"><svg class="i" data-i="mic"></svg></div><div><h3>Grabaciones de llamadas</h3><p>Durante una llamada pulsa <b>Grabar</b> (o marca <b>*3</b> en Linphone). Suena un pitido cada 15 s mientras se graba. Solo ven la grabación quienes participaron; se borra sola a los 7 días.</p></div><div class="sp"></div><button class="btn sm" id="grabRefrescar" title="Actualizar"><svg class="i" data-i="refresh"></svg></button></div>
+          <ul id="grabLista" class="call-history" aria-label="Grabaciones de llamadas"><li>Cargando…</li></ul>
+        </div>
+        <div class="card phone-history">
           <div class="card-h"><div class="ico b"><svg class="i" data-i="phone"></svg></div><div><h3>Llamadas recientes</h3><p>Solo llamadas gestionadas desde tu navegador</p></div></div>
           <ul id="callHistory" class="call-history" aria-label="Llamadas recientes"></ul>
         </div>
@@ -187,13 +191,38 @@
       <!-- CHAT Y VIDEO -->
       <section data-page="chat-video" class="hidden">
         <h1 class="page">Chat, video y presencia</h1>
-        <p class="lead">Nextcloud Talk con tu misma cuenta: mensajería persistente, videollamadas WebRTC y estados de disponibilidad.</p>
-        <div class="grid g3">
-          <a class="card tool" data-link="talk" target="_blank" rel="noopener"><div class="ico b"><svg class="i" data-i="msg"></svg></div><svg class="i chev" data-i="ext"></svg><h4>Abrir Talk</h4><p>Todas tus conversaciones del equipo y con clientes</p></a>
+        <p class="lead">Mensajería persistente, videollamadas y presencia con tu misma cuenta. Los mensajes viven en Nextcloud Talk, así que también los ves en la app de Talk del celular.</p>
+
+        <div class="card chat-app" id="chatApp">
+          <aside class="chat-lista">
+            <div class="chat-lista-h"><b>Conversaciones</b>
+              <select class="in chat-nuevo" id="chatNuevo" aria-label="Nuevo chat"><option value="">+ Nuevo chat</option></select></div>
+            <div class="chat-salas" id="chatSalas"><div class="row crumbs">Cargando…</div></div>
+          </aside>
+          <section class="chat-hilo">
+            <header class="chat-hilo-h" id="chatCab"><span class="crumbs">Elige una conversación de la lista</span></header>
+            <div class="chat-msgs" id="chatMsgs" aria-live="polite"></div>
+            <form class="chat-form" id="chatForm" autocomplete="off">
+              <textarea class="in" id="chatTexto" rows="1" maxlength="4000" placeholder="Escribe un mensaje… (Enter envía, Shift+Enter salto de línea)" disabled></textarea>
+              <button class="btn mint" id="chatEnviar" type="submit" disabled title="Enviar"><svg class="i" data-i="send"></svg></button>
+            </form>
+          </section>
+        </div>
+
+        <div class="grid g2" style="margin-top:16px">
           <button class="card tool" id="btnReunion" type="button"><div class="ico p"><svg class="i" data-i="video"></svg></div><svg class="i chev" data-i="plus"></svg><h4>Nueva videollamada</h4><p>Crea una sala ahora y comparte el enlace con un cliente</p></button>
           <button class="card tool" id="btnSalaActas" type="button"><div class="ico o"><svg class="i" data-i="file"></svg></div><svg class="i chev" data-i="ext"></svg><h4>Sala «<span data-sala></span>»</h4><p>Entra directo a las actas aprobadas</p></button>
         </div>
         <div id="reunionInfo" class="alert hidden"></div>
+
+        <div class="card talk-panel hidden" id="talkPanel" style="margin-top:16px">
+          <div class="card-h"><div class="ico b"><svg class="i" data-i="msg"></svg></div><div><h3 id="talkTitulo">Conversaciones</h3><p>Chat y videollamadas de Nextcloud Talk sin salir del portal</p></div><div class="sp"></div>
+            <span id="talkRecInfo" class="crumbs"></span>
+            <button class="btn sm grabar" id="talkGrabar" type="button" title="Graba el audio de la reunión y genera el acta con la IA local"><svg class="i" data-i="mic"></svg>Grabar reunión</button>
+            <a class="btn sm" id="talkNueva" target="_blank" rel="noopener" title="Abrir en una pestaña nueva"><svg class="i" data-i="ext"></svg>Pestaña nueva</a>
+            <button class="btn sm" id="talkCerrar" type="button">Cerrar</button></div>
+          <iframe id="talkFrame" class="talk-frame" title="Nextcloud Talk" allow="camera; microphone; display-capture; fullscreen; autoplay; clipboard-read; clipboard-write" allowfullscreen></iframe>
+        </div>
 
         <div class="card" style="margin-top:16px">
           <div class="card-h"><div class="ico p"><svg class="i" data-i="video"></svg></div><div><h3>Salas de reunión creadas hoy</h3><p id="reunionesFecha">Enlaces activos de Nextcloud Talk</p></div><div class="sp"></div><button class="btn sm" id="reunionesRefrescar" title="Actualizar salas"><svg class="i" data-i="refresh"></svg></button></div>
@@ -211,12 +240,13 @@
       <section data-page="nube" class="hidden">
         <h1 class="page">Nube privada</h1>
         <p class="lead">Los archivos del Estudio viven en el servidor de la oficina. Los documentos se editan entre varias personas a la vez con Collabora Online.</p>
-        <div class="grid g3">
-          <a class="card tool" data-link="archivos" target="_blank" rel="noopener"><div class="ico p"><svg class="i" data-i="cloud"></svg></div><svg class="i chev" data-i="ext"></svg><h4>Mis archivos</h4><p>Carpetas personales y compartidas</p></a>
-          <a class="card tool" data-link="archivos" target="_blank" rel="noopener"><div class="ico g"><svg class="i" data-i="file"></svg></div><svg class="i chev" data-i="ext"></svg><h4>Nuevo documento</h4><p>+ Nuevo → Documento, hoja de cálculo o presentación</p></a>
-          <a class="card tool" data-link="nextcloud_https" target="_blank" rel="noopener"><div class="ico b"><svg class="i" data-i="shield"></svg></div><svg class="i chev" data-i="ext"></svg><h4>Acceso seguro HTTPS</h4><p>Por el proxy Caddy (:8443)</p></a>
+        <div class="card talk-panel nube-panel" id="nubePanel">
+          <div class="card-h"><div class="ico p"><svg class="i" data-i="cloud"></svg></div><div><h3>Archivos del Estudio</h3><p>Pulsa un documento para editarlo con Collabora · <b>+ Nuevo</b> crea documentos, hojas de cálculo o presentaciones</p></div><div class="sp"></div>
+            <button class="btn sm" id="nubeInicio" type="button" title="Volver a la carpeta principal"><svg class="i" data-i="grid"></svg>Inicio</button>
+            <a class="btn sm" data-link="archivos" target="_blank" rel="noopener" title="Abrir en una pestaña nueva"><svg class="i" data-i="ext"></svg>Pestaña nueva</a></div>
+          <iframe id="nubeFrame" class="talk-frame nube-frame" title="Archivos y documentos (Nextcloud + Collabora)" allow="fullscreen; clipboard-read; clipboard-write; autoplay" allowfullscreen></iframe>
         </div>
-        <p class="note" style="margin-top:16px">Para que Collabora abra los documentos entra siempre con la IP del servidor, nunca con <code>localhost</code>.</p>
+        <p class="note" style="margin-top:16px">Los documentos se editan entre varias personas a la vez con Collabora Online y se guardan en el servidor de la oficina. Entra siempre con la IP del servidor, nunca con <code>localhost</code>.</p>
       </section>
 
       <!-- ASISTENTE -->
@@ -318,7 +348,7 @@
                 </div>
               </div>
               <div class="card">
-                <div class="card-h"><div class="ico b"><svg class="i" data-i="mic"></svg></div><div><h3>Transcripción (Whisper)</h3><p>Pulsa la hora para escuchar ese tramo</p></div></div>
+                <div class="card-h"><div class="ico b"><svg class="i" data-i="mic"></svg></div><div><h3>Fuente: transcripción o chat</h3><p>Si viene de un audio, pulsa la hora para escuchar ese tramo</p></div></div>
                 <div class="card-b">
                   <audio id="player" controls style="width:100%;margin-bottom:10px" class="hidden"></audio>
                   <div class="trans" id="trans"></div>
@@ -328,7 +358,7 @@
 
             <div class="card" style="margin-top:16px">
               <div class="card-b">
-                <label class="confirm"><input type="checkbox" id="revOk"><span><b>Revisé el borrador contra el audio.</b> Nombres, fechas, responsables y acuerdos son correctos. Entiendo que el acta se publicará con mi nombre como revisor/a.</span></label>
+                <label class="confirm"><input type="checkbox" id="revOk"><span><b>Revisé el borrador contra la fuente (audio o chat).</b> Nombres, fechas, responsables y acuerdos son correctos. Entiendo que el acta se publicará con mi nombre como revisor/a.</span></label>
                 <div style="display:flex;gap:10px;flex-wrap:wrap">
                   <button class="btn mint" id="pubOk" disabled><svg class="i" data-i="check"></svg>Aprobar y publicar en Talk</button>
                   <button class="btn" id="pubDraft"><svg class="i" data-i="alert"></svg>Enviar como borrador (pendiente de revisión)</button>
@@ -405,11 +435,12 @@
       </form>
     </dialog>
     <div class="callbar hidden" id="callBar" role="dialog" aria-live="polite"></div>
+    <div class="avisos" id="avisos" aria-live="polite"></div>
     <audio id="remoteAudio" autoplay></audio>
     <footer class="foot"><b>OpenPulse AI</b><span>TEL139 · Ingeniería de Redes Unificadas · PUCP</span></footer>
   </div>
 </div>
 <script src="/static/vendor/jssip-3.10.1.min.js"></script>
-<script src="/static/app.js?v=20261129-ta3"></script>
+<script src="/static/app.js?v=20261130-grab"></script>
 </body>
 </html>

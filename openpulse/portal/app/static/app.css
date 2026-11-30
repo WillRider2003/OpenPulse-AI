@@ -678,3 +678,76 @@ svg.spark .spark-hit rect { fill: transparent; }
 svg.spark .spark-hit rect:hover { fill: var(--line); opacity: .5; }
 .security-overview h3 { margin: 0; font-size: .9rem; color: var(--muted); font-weight: 600; }
 .security-overview .sub { margin: 4px 0 0; }
+
+/* Talk incrustado en «Chat y video» */
+.talk-panel { overflow:hidden; }
+.talk-frame { display:block;width:100%;height:min(78vh,820px);min-height:520px;border:0;background:#fff; }
+
+/* Chat nativo (API de Talk) */
+.chat-app { display:grid;grid-template-columns:280px 1fr;height:min(72vh,720px);min-height:460px;overflow:hidden;padding:0; }
+.chat-lista { border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0; }
+.chat-lista-h { display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line); }
+.chat-lista-h b { flex:1; }
+.chat-nuevo { width:auto;max-width:150px;padding:5px 8px;font-size:12px; }
+.chat-salas { overflow-y:auto;flex:1; }
+.chat-sala { display:flex;gap:10px;align-items:center;width:100%;padding:10px 14px;border:0;border-bottom:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer; }
+.chat-sala:hover { background:rgba(94,234,184,.06); }
+.chat-sala.on { background:rgba(94,234,184,.12); }
+.chat-sala .av svg { width:15px;height:15px; }
+.cs-txt { flex:1;min-width:0;display:flex;flex-direction:column; }
+.cs-txt b { font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+.cs-txt small { color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+.cs-txt small svg { width:12px;height:12px;vertical-align:-2px;color:var(--mint-strong); }
+.cs-badge { background:var(--mint-strong);color:#08251e;font-size:11px;font-weight:700;border-radius:10px;padding:1px 7px; }
+.cs-badge.men { background:#dc2626;color:#fff; }
+.chat-hilo { display:flex;flex-direction:column;min-width:0;min-height:0; }
+.chat-hilo-h { display:flex;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid var(--line);min-height:56px; }
+.chat-hilo-h .who { display:flex;flex-direction:column; }
+.chat-hilo-h .who span { font-size:12px;color:var(--muted); }
+.chat-hilo-h .sp { flex:1; }
+.chat-msgs { flex:1;overflow-y:auto;padding:14px 16px;display:flex;flex-direction:column;gap:4px; }
+.msg { max-width:72%;align-self:flex-start;background:var(--bg);border:1px solid var(--line);border-radius:12px 12px 12px 4px;padding:7px 10px; }
+.msg b { display:block;font-size:12px;color:var(--mint-strong);margin-bottom:2px; }
+.msg p { margin:0;white-space:pre-wrap;word-break:break-word; }
+.msg time { display:block;text-align:right;font-size:10.5px;color:var(--muted);margin-top:2px; }
+.msg.mio { align-self:flex-end;background:rgba(47,211,155,.16);border-color:rgba(47,211,155,.35);border-radius:12px 12px 4px 12px; }
+.msg.sis { align-self:center;background:none;border:0;color:var(--muted);font-size:11.5px;padding:4px; }
+.chat-form { display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line); }
+.chat-form textarea { flex:1;resize:none;min-height:40px;max-height:140px; }
+.nav-badge { margin-left:auto;background:var(--mint-strong);color:#08251e;font-size:11px;font-weight:700;border-radius:10px;padding:1px 7px; }
+@media (max-width:760px) { .chat-app { grid-template-columns:1fr;height:auto; } .chat-lista { max-height:220px;border-right:0;border-bottom:1px solid var(--line); } .chat-hilo { height:60vh; } .msg { max-width:88%; } }
+
+/* Avisos globales (mensajes y videollamadas entrantes) */
+.avisos { position:fixed;left:20px;bottom:20px;z-index:40;display:flex;flex-direction:column;gap:10px;width:340px;max-width:calc(100vw - 40px); }
+.aviso { display:flex;gap:10px;align-items:flex-start;padding:12px;border-radius:14px;color:#fff;background:linear-gradient(120deg,var(--hero-1),var(--hero-2));box-shadow:0 12px 30px rgba(0,0,0,.28);animation:aviso-in .2s ease-out; }
+.aviso-ico { width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:rgba(94,234,184,.18);color:var(--mint);flex:none; }
+.aviso-ico svg { width:17px;height:17px; }
+.aviso-txt { flex:1;min-width:0; }
+.aviso-txt b { display:block;font-size:13.5px; }
+.aviso-txt span { display:block;font-size:12.5px;color:#cfe0db;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical; }
+.aviso-acts { display:flex;gap:6px;margin-top:8px; }
+.aviso-acts:empty { display:none; }
+.aviso-x { background:none;border:0;color:#cfe0db;font-size:18px;line-height:1;cursor:pointer;padding:0 2px; }
+@keyframes aviso-in { from { transform:translateY(10px);opacity:0; } }
+@media (max-width:560px) { .avisos { left:12px;right:12px;width:auto;bottom:auto;top:12px; } }
+
+/* Barra del recuadro de Talk: botones visibles en tema claro y oscuro */
+.talk-panel .card-h { flex-wrap:wrap; }
+.talk-panel .card-h .btn { background:var(--bg);border-color:var(--muted);color:var(--ink); }
+.talk-panel .card-h .btn:hover { border-color:var(--mint-strong); }
+.talk-panel .card-h .btn.grabar { background:#dc2626;border-color:#dc2626;color:#fff; }
+.talk-panel .card-h .btn.grabar:hover { background:#b91c1c; }
+.talk-panel .card-h .btn.grabar.on { background:#7f1d1d;border-color:#ef4444;animation:latido 1.6s ease-in-out infinite; }
+@keyframes latido { 50% { box-shadow:0 0 0 5px rgba(239,68,68,.25); } }
+.chat-hilo-h { flex-wrap:wrap; }
+.chat-hilo-h .btn:not(.mint) { background:var(--bg);border-color:var(--muted);color:var(--ink); }
+
+/* Documentos dentro del portal (Nextcloud Files + Collabora) */
+.nube-frame { height:min(80vh,900px); }
+
+/* Grabaciones de llamadas */
+.grab-item { display:flex;flex-wrap:wrap;align-items:center;gap:10px; }
+.grab-item > div { flex:1;min-width:180px; }
+.grab-item audio { height:34px;max-width:260px; }
+.grab-acts { display:flex;gap:6px; }
+.callbar .btn.grabando { background:#7f1d1d;border-color:#ef4444; }
