@@ -14,6 +14,8 @@ VISTAS = {
     "actas": "Actas de reunión",
     "operacion": "Operación y SLA",
     "cuenta": "Mi cuenta",
+    "notificaciones": "Notificaciones",
+    "emergencias": "Canal de emergencias",
     "asistente": "Asistente IA",
     "admin-resumen": "Vista general",
     "admin-usuarios": "Usuarios",
@@ -131,8 +133,19 @@ def _relevantes(preguntas: list[str], temas) -> list[Tema]:
 def destacadas(*, administrador=False) -> list[str]:
     if administrador:
         return [tema.ejemplos[0] for tema in TEMAS_ADMIN]
-    vistas = ("telefonia", "chat-video", "nube", "actas", "operacion", "cuenta")
+    vistas = ("telefonia", "chat-video", "nube", "actas", "operacion", "emergencias", "cuenta")
     return [next(tema.ejemplos[0] for tema in TEMAS if tema.vista == vista) for vista in vistas]
+
+
+def grupos_administracion():
+    vistas = {
+        "admin-resumen": "Servicios y sesiones",
+        "admin-usuarios": "Usuarios e invitaciones",
+        "admin-auditoria": "Auditoría",
+        "admin-configuracion": "Acceso, IA y privacidad",
+    }
+    return [{"titulo": titulo, "preguntas": [tema.ejemplos[0] for tema in TEMAS_ADMIN if tema.vista == vista]}
+            for vista, titulo in vistas.items()]
 
 
 def relacionadas(tema: Tema | None, preguntas: list[str], *, temas=TEMAS) -> list[str]:
@@ -149,6 +162,7 @@ def relacionadas(tema: Tema | None, preguntas: list[str], *, temas=TEMAS) -> lis
         "telefonia": ("chat-video",), "chat-video": ("actas", "telefonia"),
         "nube": ("chat-video", "actas"), "actas": ("chat-video", "nube"),
         "operacion": ("telefonia",), "cuenta": ("asistente",), "asistente": ("cuenta",),
+        "notificaciones": ("chat-video", "telefonia"), "emergencias": ("operacion",),
     }
     seleccion = [
         otra.ejemplos[0] for vista in (tema.vista, *referencias[tema.vista])

@@ -126,6 +126,7 @@ services:
       - NET_ADMIN
     environment:
       ASTERISK_HOST_IP: ${HOST_IP}
+      TURN_SECRET: ${TURN_SECRET:-OpenPulseTurnSecret2026!}
     ports:
       - "5070:5060/udp"
       - "5061:5061/tcp"
@@ -135,7 +136,7 @@ services:
     volumes:
       - type: bind
         source: ${ASTERISK_PJSIP_FILE:-./asterisk/conf/generado/pjsip.base.conf}
-        target: /etc/asterisk/pjsip.conf
+        target: /opt/openpulse/pjsip.base.conf
         read_only: true
         bind:
           create_host_path: false
@@ -198,6 +199,12 @@ services:
 
   prometheus:
     image: prom/prometheus:v2.55.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=35d
+      - --web.console.libraries=/usr/share/prometheus/console_libraries
+      - --web.console.templates=/usr/share/prometheus/consoles
     restart: unless-stopped
     ports:
       - "127.0.0.1:9090:9090"
@@ -261,7 +268,10 @@ services:
       NC_BOT_PASSWORD: ${NC_BOT_PASSWORD:-${USERS_PASSWORD}}
       TALK_ROOM_NAME: Actas Andes
       OLLAMA_URL: http://ollama:11434
-      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:1.5b}
+      OPENPULSE_OLLAMA_ENABLED: ${OPENPULSE_OLLAMA_ENABLED:-true}
+      MAX_AUDIO_MB: ${MAX_AUDIO_MB:-40}
+      MAX_AUDIO_MIN: ${MAX_AUDIO_MIN:-20}
       WHISPER_URL: http://whisper:9000
       PORTAL_REQUIRE_LOGIN: ${PORTAL_REQUIRE_LOGIN:-true}
       TURN_SECRET: ${TURN_SECRET:-OpenPulseTurnSecret2026!}   # credenciales TURN temporales + claves SIP web derivadas
@@ -274,8 +284,8 @@ services:
     profiles: ["ia"]
     restart: unless-stopped
     environment:
-      OLLAMA_KEEP_ALIVE: 30m      # mantiene el modelo en RAM entre actas (evita 20-30 s de recarga)
-      OLLAMA_NUM_PARALLEL: "1"    # una peticion a la vez: estable con 12 GB asignados a Docker
+      OLLAMA_KEEP_ALIVE: 1m       # libera el modelo tras un minuto sin solicitudes
+      OLLAMA_NUM_PARALLEL: "1"
     ports:
       - "127.0.0.1:11434:11434"   # solo el propio servidor: la API de Ollama no tiene autenticacion
     volumes:
@@ -286,12 +296,16 @@ services:
   # Motor local de transcripcion de voz a texto Whisper (faster-whisper - MIT)
   whisper:
     build: ./whisper
-    profiles: ["ia"]
+    profiles: ["ia", "transcripcion"]
     restart: unless-stopped
+    cpus: 2.0
+    mem_limit: 1g
     environment:
-      WHISPER_MODEL: small        # antes "tiny": era la causa principal de transcripciones erroneas
-      WHISPER_BEAM_SIZE: "5"
-      WHISPER_THREADS: "8"
+      WHISPER_MODEL: ${WHISPER_MODEL:-base}
+      WHISPER_BEAM_SIZE: "3"
+      WHISPER_THREADS: "2"
+      MAX_AUDIO_MB: ${MAX_AUDIO_MB:-40}
+      MAX_AUDIO_MIN: ${MAX_AUDIO_MIN:-20}
     ports:
       - "127.0.0.1:9000:9000"     # solo el propio servidor: Whisper no tiene autenticacion
     volumes:

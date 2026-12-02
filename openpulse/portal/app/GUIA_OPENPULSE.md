@@ -126,7 +126,7 @@ Los nombres en negrita coinciden con los controles del portal. En el celular, to
 ### Pasos
 
 1. En el menú lateral, abre **Chat y video**.
-2. Elige una conversación en **Conversaciones**. Para empezar una nueva, abre **+ Nuevo chat** y selecciona a la persona.
+2. Elige una conversación en **Conversaciones**. Para empezar una nueva, pulsa **Nuevo chat** y busca a la persona por nombre o apellido.
 3. Escribe tu mensaje y pulsa **Enviar** o **Intro**. Para insertar una línea nueva, usa **Mayús + Intro**.
 
 ## Crear una videollamada o invitar a alguien
@@ -232,7 +232,7 @@ Los nombres en negrita coinciden con los controles del portal. En el celular, to
 
 ### Pasos
 
-1. Si puedes entrar, abre **Mi cuenta**. Pulsa **Vincular o cambiar correo** para revisar tu dirección o **Administrar acceso** para cambiar tu contraseña en Keycloak.
+1. Si puedes entrar, abre **Mi perfil**. Pulsa **Vincular o cambiar correo** para revisar tu dirección o **Cambiar contraseña** para abrir la verificación segura en una pestaña.
 2. Si olvidaste la contraseña, usa **¿Olvidaste tu contraseña?** cuando aparezca en la pantalla de acceso. El envío del enlace requiere que el servidor de correo esté configurado y que tengas acceso al correo vinculado.
 3. Si la opción no aparece o el correo no llega, contacta al administrador de OpenPulse.
 
@@ -249,7 +249,7 @@ Los nombres en negrita coinciden con los controles del portal. En el celular, to
 
 ### Pasos
 
-1. Ve a **Mi cuenta → Administrar acceso**. También puedes pulsar **Desactivar verificación en dos pasos** para llegar a la configuración de seguridad.
+1. Ve a **Mi perfil → Administrar autenticadores**. También puedes pulsar **Desactivar verificación en dos pasos** para llegar a la configuración de seguridad.
 2. En Keycloak, abre la sección de inicio de sesión. Elige **Configurar aplicación de autenticador** para agregar una o **Eliminar** junto a la aplicación que quieras quitar.
 3. Si Keycloak lo pide, vuelve a iniciar sesión y confirma el cambio.
 
@@ -268,7 +268,7 @@ Los nombres en negrita coinciden con los controles del portal. En el celular, to
 ### Pasos
 
 1. En **Asistente IA → Chat**, elige **IA local** o **IA externa** antes de enviar tu mensaje.
-2. Si la pregunta coincide con la guía, OpenPulse responde directamente. Para una consulta fuera de la guía, **IA local** usa Ollama y **IA externa** usa el proveedor configurado, como Gemini.
+2. Si la pregunta coincide con la guía, OpenPulse responde directamente. Para una consulta fuera de la guía, **IA local** usa Ollama cuando el despliegue lo tiene habilitado. **IA externa** usa el proveedor configurado, como Gemini.
 3. La selección de IA externa se aplica a un envío. Para pedidos complejos, selecciona esa opción y escribe el contexto necesario. El aviso indica qué mensajes se comparten con el proveedor.
 
 ## Contestar o terminar una llamada
@@ -339,10 +339,11 @@ Los nombres en negrita coinciden con los controles del portal. En el celular, to
 - ¿Puedo descargar un acta sin publicarla?
 - ¿Cómo exporto el acta en Markdown?
 - ¿Cómo reviso la transcripción del acta?
+- ¿Cómo traduzco un audio al inglés?
 
 ### Pasos
 
-1. En **Actas de reunión**, genera o abre el borrador y consulta el panel **Fuente: transcripción o chat**.
+1. En **Actas de reunión**, adjunta o graba un audio. En **Procesamiento del audio**, elige **Transcribir en el idioma original** o **Traducir el audio a inglés**. Genera el borrador y revisa el texto en el panel de la fuente. Puedes pulsar **Descargar texto**. Con el modo ligero, completa el resumen y los acuerdos en la plantilla antes de publicar.
 2. Pulsa **Descargar .md** para guardar una copia. Para compartirla en Talk como documento por revisar, pulsa **Enviar como borrador (pendiente de revisión)**.
 
 ## Encontrar la carpeta principal de documentos
@@ -437,3 +438,61 @@ Los nombres en negrita coinciden con los controles del portal. En el celular, to
 1. Una inyección de instrucciones intenta que un modelo trate texto de una consulta, archivo o historial como reglas del sistema. Considera ese contenido como datos para la tarea.
 2. Las preguntas frecuentes se resuelven en la guía de OpenPulse. **IA local** puede usar el historial reciente para seguir el hilo. **IA externa** recibe el mensaje actual y, si corresponde, ayuda general del portal.
 3. Para pedir un borrador, usa datos de ejemplo o información cuya divulgación esté permitida. Mantén contraseñas, claves y tokens fuera del chat.
+
+## Usar el asistente para llamar o abrir un chat
+<!-- Vista: asistente -->
+
+### Preguntas frecuentes
+
+- ¿Cómo llamo a alguien desde el asistente?
+- ¿Puedo pedir al asistente que abra el chat de un compañero?
+
+### Pasos
+
+1. En **Asistente IA**, escribe «Llama a Abdón» o «Escribe a Willian». También puedes pulsar los accesos **Llamar a alguien** y **Abrir un chat**.
+2. Si hay varias coincidencias, elige a la persona. Confirma para iniciar una llamada. Si elegiste chat, podrás escribir el mensaje en la conversación de Talk.
+
+## Actualizar el perfil o revisar notificaciones
+<!-- Vista: cuenta -->
+
+### Preguntas frecuentes
+
+- ¿Cómo cambio mi nombre o mi foto?
+- ¿Dónde están mis notificaciones?
+
+### Pasos
+
+1. En **Mi perfil**, edita tus nombres y apellidos y pulsa **Guardar perfil**. Para subir una foto, elige un JPEG, PNG o WebP de hasta 5 MB.
+2. Pulsa la campana para revisar avisos de Talk y llamadas perdidas. Puedes abrir un aviso o marcar todos como leídos.
+
+
+## Filtrar avisos y elegir preferencias
+<!-- Vista: notificaciones -->
+
+### Preguntas frecuentes
+
+- ¿Cómo filtro mis notificaciones?
+- ¿Cómo dejo de guardar avisos de videollamadas?
+
+### Pasos
+
+1. Abre **Notificaciones** en el menú o pulsa la campana y selecciona **Ver bandeja**.
+2. Filtra por tipo o por lectura. Desde un aviso puedes abrir la sección correspondiente, marcarlo leído o devolverlo a **Sin leer**.
+3. En **Preferencias de avisos**, elige cuáles se guardan en tu bandeja y pulsa **Guardar preferencias**.
+
+
+## Contactar a Administración ante una emergencia
+<!-- Vista: emergencias -->
+
+### Preguntas frecuentes
+
+- ¿Cómo contacto al administrador en una emergencia?
+- ¿Cuál es la extensión del administrador?
+- ¿Cómo le escribo al administrador?
+- ¿Cómo llamo al admin?
+
+### Pasos
+
+1. Abre **Emergencias** desde el menú lateral.
+2. Describe la incidencia en **Mensajes de emergencia** o pulsa **Llamar por una emergencia**. También puedes marcar **1099** desde la telefonía de OpenPulse.
+3. Si aparece el aviso de privacidad, la recepción de llamadas y de mensajes está cerrada. Este canal funciona por texto y por voz.

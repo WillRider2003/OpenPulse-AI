@@ -13,6 +13,7 @@ import json
 import re
 import time
 import unicodedata
+import urllib.parse
 import urllib.request
 
 UMBRAL_RESPALDO = 0.80
@@ -55,12 +56,12 @@ SISTEMA_ACTA = (
 )
 
 
-def transcribir(audio: bytes, extension: str, whisper_url: str, timeout: int = 600) -> dict:
+def transcribir(audio: bytes, extension: str, whisper_url: str, timeout: int = 600, *, tarea: str = "transcribe") -> dict:
     """Envia el audio como bytes crudos a Whisper (POST /transcribe + header X-File-Ext)."""
     if not extension.startswith("."):
         extension = "." + extension
     req = urllib.request.Request(
-        whisper_url.rstrip("/") + "/transcribe",
+        whisper_url.rstrip("/") + "/transcribe?" + urllib.parse.urlencode({"task": tarea}),
         data=audio,
         headers={"Content-Type": "application/octet-stream", "X-File-Ext": extension},
         method="POST",

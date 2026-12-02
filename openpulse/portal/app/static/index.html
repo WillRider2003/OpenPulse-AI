@@ -6,7 +6,7 @@
   <title>OpenPulse AI · Portal</title>
   <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
   <script src="/static/theme.js"></script>
-  <link rel="stylesheet" href="/static/app.css?v=20261130-resp">
+  <link rel="stylesheet" href="/static/app.css?v=iconos-vista-general">
 </head>
 <body>
 <a class="skip-link" href="#workspace">Saltar al contenido</a>
@@ -18,22 +18,24 @@
       <div><b>OpenPulse <span>AI</span></b><small>REDES UNIFICADAS</small></div>
     </div>
     <div class="workspace-label"><span class="workspace-avatar">A</span><div><b>Espacio Andes</b><small>Equipo de trabajo</small></div></div>
-    <div class="nav-title">Trabajo en equipo</div>
+    <div class="nav-title" id="navEquipo">Trabajo en equipo</div>
     <nav class="nav" aria-label="Trabajo en equipo">
       <a href="#resumen" data-p="resumen"><svg class="i" data-i="grid"></svg>Resumen</a>
-      <a href="#telefonia" data-p="telefonia"><svg class="i" data-i="phone"></svg>Telefonía</a>
-      <a href="#chat-video" data-p="chat-video"><svg class="i" data-i="msg"></svg>Chat y video</a>
-      <a href="#nube" data-p="nube"><svg class="i" data-i="cloud"></svg>Documentos</a>
+      <a href="#telefonia" data-p="telefonia" data-miembro><svg class="i" data-i="phone"></svg>Telefonía</a>
+      <a href="#chat-video" data-p="chat-video" data-miembro><svg class="i" data-i="msg"></svg>Chat y video</a>
+      <a href="#nube" data-p="nube" data-miembro><svg class="i" data-i="cloud"></svg>Documentos</a>
     </nav>
     <div class="nav-title">Inteligencia artificial</div>
     <nav class="nav" aria-label="Inteligencia artificial">
       <a href="#asistente" data-p="asistente"><svg class="i" data-i="spark"></svg>Asistente IA</a>
-      <a href="#actas" data-p="actas"><svg class="i" data-i="file"></svg>Actas de reunión</a>
+      <a href="#actas" data-p="actas" data-miembro><svg class="i" data-i="file"></svg>Actas de reunión</a>
     </nav>
     <div class="nav-title">Administración</div>
     <nav class="nav" aria-label="Administración">
       <a href="#operacion" data-p="operacion"><svg class="i" data-i="chart"></svg>Operación y SLA</a>
-      <a href="#cuenta" data-p="cuenta"><svg class="i" data-i="shield"></svg>Mi cuenta</a>
+      <a href="#notificaciones" data-p="notificaciones" class="hidden"><svg class="i" data-i="bell"></svg>Notificaciones<span id="notiNavCount" class="workspace-count" hidden></span></a>
+      <a href="#emergencias" data-p="emergencias" class="hidden"><svg class="i" data-i="alert"></svg>Emergencias</a>
+      <a href="#cuenta" data-p="cuenta"><svg class="i" data-i="users"></svg>Mi perfil</a>
       <a href="#admin" data-p="admin" class="hidden"><svg class="i" data-i="shield"></svg>Panel de administración</a>
     </nav>
     <div class="side-foot">
@@ -47,6 +49,7 @@
       <div class="crumbs"><span>Espacio Andes &nbsp;›&nbsp; </span><b id="crumb">Resumen</b></div>
       <div class="sp"></div>
       <button class="btn sm theme-button" type="button" data-theme-toggle aria-label="Cambiar tema"><svg class="i" data-i="moon"></svg></button>
+      <button class="btn sm inbox-trigger hidden" id="inboxOpen" type="button" aria-label="Notificaciones" aria-haspopup="dialog"><svg class="i" data-i="bell"></svg><span id="inboxCount" class="inbox-count" hidden></span></button>
       <div id="userBox"></div>
     </header>
 
@@ -62,41 +65,39 @@
 
       <!-- RESUMEN -->
       <section data-page="resumen" class="hidden">
-        <div class="hero">
-          <div>
-            <div class="tag">ESTUDIO CONTABLE ANDES</div>
-            <h1>Comunicaciones<br>unificadas<span>.</span></h1>
-            <p>Conecta con tu equipo, colabora en la nube privada y convierte tus reuniones en acuerdos.</p>
-            <div class="acts">
-              <a class="btn mint" href="#telefonia"><svg class="i" data-i="phone"></svg>Llamar</a>
-              <a class="btn ghost-dark" data-link="nextcloud" target="_blank" rel="noopener"><svg class="i" data-i="cloud"></svg>Ir a la nube</a>
-            </div>
+        <header class="workspace-hero">
+          <div class="workspace-hero-copy">
+            <h1 id="inicioSaludo">Tu espacio de trabajo</h1>
+            <p id="inicioDescripcion">Conversa con el equipo, llama por extensión y continúa tus reuniones en un solo lugar.</p>
           </div>
-          <div class="orbit">
-            <div class="ring" style="width:190px;height:190px"></div>
-            <div class="ring" style="width:120px;height:120px"></div>
-            <div class="core"><svg class="i" data-i="pulse"></svg></div>
-            <div class="node" style="left:22%;top:8%"><svg class="i" data-i="phone"></svg></div>
-            <div class="node" style="right:18%;top:2%"><svg class="i" data-i="msg"></svg></div>
-            <div class="node" style="left:17%;bottom:10%"><svg class="i" data-i="cloud"></svg></div>
-            <div class="node" style="right:14%;bottom:16%"><svg class="i" data-i="spark"></svg></div>
+          <div class="workspace-hero-actions" data-miembro>
+            <button class="btn mint" id="inicioBuscar" type="button"><svg class="i" data-i="search"></svg>Buscar contacto</button>
+            <a class="btn ghost-dark" href="#telefonia"><svg class="i" data-i="phone"></svg>Abrir teléfono</a>
           </div>
-        </div>
-
-        <h2 class="sec">Herramientas de trabajo</h2>
-        <p class="sub">Elige cómo quieres conectar con tu equipo.</p>
+          <div class="workspace-hero-actions hidden" data-gestion>
+            <a class="btn mint" href="#admin-usuarios"><svg class="i" data-i="users"></svg>Gestionar usuarios</a>
+            <a class="btn ghost-dark" href="#operacion"><svg class="i" data-i="chart"></svg>Operación y SLA</a>
+          </div>
+        </header>
         <div class="dashboard-metrics" aria-label="Resumen operativo">
           <article class="card"><div class="ico g"><svg class="i" data-i="pulse"></svg></div><div><span>Servicios disponibles</span><b id="kpiServicios">—</b></div></article>
           <article class="card"><div class="ico b"><svg class="i" data-i="users"></svg></div><div><span>Personas en el directorio</span><b id="kpiEquipo">—</b></div></article>
-          <article class="card"><div class="ico p"><svg class="i" data-i="phone"></svg></div><div><span>Mi extensión</span><b id="kpiExtension">—</b></div></article>
+          <article class="card" data-miembro><div class="ico p"><svg class="i" data-i="phone"></svg></div><div><span>Mi extensión</span><b id="kpiExtension">—</b></div></article>
+          <a class="card workspace-kpi-link hidden" id="inicioAvisos" href="#notificaciones"><div class="ico o"><svg class="i" data-i="bell"></svg></div><div><span>Avisos sin leer</span><b id="inicioAvisosTotal">—</b></div><svg class="i" data-i="chev" aria-hidden="true"></svg></a>
         </div>
-        <div class="grid g4">
+        <h2 class="sec" data-miembro>Herramientas del equipo</h2>
+        <div class="grid g4" data-miembro>
           <a class="card tool" href="#telefonia"><div class="ico g"><svg class="i" data-i="phone"></svg></div><svg class="i chev" data-i="chev"></svg><h4>Telefonía IP</h4><p>Extensiones y prueba de eco</p></a>
           <a class="card tool" href="#chat-video"><div class="ico b"><svg class="i" data-i="video"></svg></div><svg class="i chev" data-i="chev"></svg><h4>Chat y video</h4><p>Conversaciones y salas de Talk</p></a>
           <a class="card tool" href="#nube"><div class="ico p"><svg class="i" data-i="cloud"></svg></div><svg class="i chev" data-i="chev"></svg><h4>Nube privada</h4><p>Archivos y edición colaborativa</p></a>
           <a class="card tool" href="#asistente"><div class="ico o"><svg class="i" data-i="spark"></svg></div><svg class="i chev" data-i="chev"></svg><h4>Asistente IA</h4><p>Chat, transcripciones y actas</p></a>
         </div>
 
+        <a class="card emergency-access hidden" id="emergenciaResumen" href="#emergencias">
+          <span class="ico o"><svg class="i" data-i="alert"></svg></span>
+          <span><strong>Canal de emergencias</strong><small>Administración OpenPulse · extensión <span data-extension-emergencia></span></small></span>
+          <svg class="i" data-i="chev" aria-hidden="true"></svg>
+        </a>
         <div class="dashboard-charts">
           <article class="card analytics-card">
             <header><h3>Disponibilidad actual</h3><p>Resultado de la última comprobación</p></header>
@@ -112,7 +113,7 @@
         </div>
         <div class="grid g-7-5" style="margin-top:16px">
           <div class="card">
-            <div class="card-h team-head"><div class="ico g"><svg class="i" data-i="users"></svg></div><div><h3>Equipo OpenPulse AI</h3><p id="teamPresenceStamp">Consultando presencia…</p></div><div class="sp"></div><a class="link" href="#telefonia">Ver directorio</a><button class="btn sm" id="refreshTeamPresence" type="button" aria-label="Actualizar presencia" title="Actualizar presencia"><svg class="i" data-i="refresh"></svg></button></div>
+            <div class="card-h team-head"><div class="ico g"><svg class="i" data-i="users"></svg></div><div><h3>Equipo OpenPulse AI</h3><p id="teamPresenceStamp">Consultando presencia…</p></div><div class="sp"></div><a class="link" href="#telefonia" data-miembro>Ver directorio</a><button class="btn sm" id="refreshTeamPresence" type="button" aria-label="Actualizar presencia" title="Actualizar presencia"><svg class="i" data-i="refresh"></svg></button></div>
             <div id="dirResumen"></div>
           </div>
           <div class="card">
@@ -123,28 +124,180 @@
         </div>
       </section>
 
-      <!-- CUENTA -->
-      <section data-page="cuenta" class="hidden">
-        <h1 class="page">Mi cuenta</h1>
-        <p class="lead">Administra el correo y los métodos de acceso de tu cuenta de OpenPulse.</p>
-        <div class="account-settings">
-          <article class="card">
-            <div class="card-h"><div class="ico b"><svg class="i" data-i="msg"></svg></div><div><h3>Correo y recuperación</h3><p id="accountEmail">—</p></div></div>
-            <div class="card-b">
-              <p>Vincula una dirección de correo a la que tengas acceso. Cuando el servidor de correo esté configurado, podrás recuperar la contraseña desde la pantalla de inicio de sesión.</p>
-              <a class="btn" data-link="keycloak_cuenta"><svg class="i" data-i="edit"></svg>Vincular o cambiar correo</a>
+      <section data-page="emergencias" class="hidden" aria-labelledby="emergenciaTitulo">
+        <header class="workspace-page-head">
+          <div><h1 class="page" id="emergenciaTitulo">Canal de emergencias</h1>
+          <p class="lead" id="emergenciaIntro">Contacta a Administración solo por una incidencia urgente del equipo.</p></div>
+          <span class="pill wait">Ext. <span data-extension-emergencia></span></span>
+        </header>
+
+        <div class="card emergency-overview">
+          <div class="emergency-channel">
+            <span class="ico o" aria-hidden="true"><svg class="i" data-i="shield"></svg></span>
+            <div>
+              <h2>Estado del canal</h2>
+              <p id="emergenciaEstado" role="status">Consultando la política del canal…</p>
+              <p class="sub hidden" data-gestion id="emergenciaTelefono" role="status">Conectando el teléfono de recepción…</p>
             </div>
-          </article>
+          </div>
+          <button class="btn mint" id="emergenciaLlamar" type="button" data-miembro disabled><svg class="i" data-i="phone"></svg>Llamar por una emergencia</button>
+          <form class="hidden" id="emergenciaPrivacidad" data-gestion>
+            <label class="emergency-toggle"><input type="checkbox" id="emergenciaPrivada" role="switch" disabled> Modo de privacidad</label>
+            <button class="btn mint" type="submit" disabled>Guardar privacidad</button>
+          </form>
+          <div id="emergenciaReconexion" class="emergency-reconnect" hidden>
+            <span id="emergenciaFallo" role="status"></span>
+            <button class="btn sm" id="emergenciaReintentar" type="button"><svg class="i" data-i="refresh"></svg>Reintentar</button>
+          </div>
+          <p class="workspace-feedback" id="emergenciaPrivacidadEstado" role="status"></p>
+        </div>
+
+        <div class="card emergency-workspace">
+          <div class="emergency-empty" id="emergenciaBandejaVacia" hidden>
+            <span class="ico b"><svg class="i" data-i="msg" aria-hidden="true"></svg></span>
+            <div><h2 id="emergenciaBandejaTitulo">Bandeja de emergencias</h2><p id="emergenciaBandejaDetalle">Cargando conversaciones…</p></div>
+          </div>
+          <div class="emergency-grid" id="emergenciaGrid">
+            <aside class="emergency-sidebar hidden" data-gestion aria-labelledby="emergenciaHilosTitulo">
+              <header class="emergency-pane-head"><h2 id="emergenciaHilosTitulo">Conversaciones</h2><span class="sub" id="emergenciaHilosTotal"></span></header>
+              <ul class="emergency-threads" id="emergenciaHilos" aria-label="Conversaciones de emergencia"></ul>
+            </aside>
+            <article class="emergency-chat" aria-labelledby="emergenciaChatTitulo">
+              <header class="emergency-pane-head">
+                <span class="ico g"><svg class="i" data-i="msg" aria-hidden="true"></svg></span>
+                <h2 id="emergenciaChatTitulo">Mensajes de emergencia</h2>
+              </header>
+              <div class="emergency-messages" id="emergenciaMensajes" role="log" aria-label="Mensajes de emergencia"></div>
+              <form class="composer" id="emergenciaEnviar">
+                <textarea class="in" name="texto" rows="2" maxlength="1200" required aria-label="Mensaje de emergencia" placeholder="Describe la incidencia…" disabled></textarea>
+                <button class="btn mint" type="submit" disabled><svg class="i" data-i="send"></svg>Enviar</button>
+              </form>
+              <p class="chat-notice" id="emergenciaError" role="status"></p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section data-page="notificaciones" class="hidden" aria-labelledby="notiTitle">
+        <header class="workspace-page-head">
+          <div><h1 class="page" id="notiTitle">Notificaciones</h1><p class="lead">Revisa mensajes, videollamadas y llamadas perdidas del equipo.</p></div>
+          <span id="notiTotal" class="pill wait" aria-live="polite">—</span>
+        </header>
+        <div class="workspace-inbox">
           <article class="card">
-            <div class="card-h"><div class="ico g"><svg class="i" data-i="shield"></svg></div><div><h3>Contraseña y verificación en dos pasos</h3><p>Gestionadas por Keycloak</p></div></div>
-            <div class="card-b">
-              <p>Puedes cambiar tu contraseña, añadir un autenticador o retirarlo. Keycloak puede solicitar que confirmes tu identidad.</p>
-              <div class="account-actions">
-                <a class="btn" data-link="keycloak_seguridad"><svg class="i" data-i="shield"></svg>Administrar acceso</a>
-                <button class="btn danger" id="disableMfa" type="button">Desactivar verificación en dos pasos</button>
+            <div class="card-h workspace-card-head">
+              <div class="ico p"><svg class="i" data-i="bell" aria-hidden="true"></svg></div><div><h2>Bandeja personal</h2></div>
+              <button class="btn sm" id="notiMarcarTodas" type="button" disabled><svg class="i" data-i="check"></svg>Marcar todas como leídas</button>
+            </div>
+            <form class="admin-filters workspace-inbox-tools" id="notiFiltro">
+              <label>Lectura<select class="in" id="notiEstado"><option value="todas">Todos los avisos</option><option value="sin_leer">Sin leer</option><option value="leidas">Leídos</option></select></label>
+              <label>Tipo<select class="in" id="notiTipo"><option value="todos">Todos los tipos</option><option value="mensajes">Mensajes de Talk</option><option value="videollamadas">Videollamadas</option><option value="llamadas">Llamadas perdidas</option></select></label>
+              <button class="btn" id="notiRefrescar" type="submit"><svg class="i" data-i="refresh"></svg>Actualizar</button>
+            </form>
+            <p id="notiEstadoLista" class="workspace-feedback" role="status"></p>
+            <ul class="workspace-notices" id="notiListado" aria-label="Avisos de OpenPulse"></ul>
+            <nav class="admin-pages workspace-pages" aria-label="Páginas de notificaciones">
+              <button class="btn sm" type="button" id="notiPrev" disabled>Anterior</button>
+              <span id="notiPagina"></span><button class="btn sm" type="button" id="notiNext" disabled>Siguiente</button>
+            </nav>
+          </article>
+          <aside class="card">
+            <div class="card-h"><span class="ico b"><svg class="i" data-i="shield" aria-hidden="true"></svg></span><div><h2>Preferencias de avisos</h2></div></div>
+            <form class="card-b workspace-preferences" id="notiPreferencias">
+              <p>Elige qué avisos se guardan en tu bandeja.</p>
+              <label><span><b>Mensajes de Talk</b><small>Conversaciones con mensajes sin leer.</small></span><input name="mensajes" type="checkbox" role="switch"></label>
+              <label><span><b>Videollamadas</b><small>Actividad de llamadas en Talk.</small></span><input name="videollamadas" type="checkbox" role="switch"></label>
+              <label><span><b>Llamadas perdidas</b><small>Llamadas IP que no contestaste en el portal.</small></span><input name="llamadas" type="checkbox" role="switch"></label>
+              <button class="btn mint" type="submit" disabled>Guardar preferencias</button>
+              <p id="notiPrefsStatus" class="workspace-feedback" role="status"></p>
+            </form>
+          </aside>
+        </div>
+      </section>
+
+      <!-- CUENTA -->
+      <section data-page="cuenta" class="hidden profile-page">
+        <header class="profile-heading">
+          <h1 class="page">Mi perfil</h1>
+          <p class="lead">Gestiona tu identidad, acceso y notificaciones en OpenPulse.</p>
+        </header>
+        <article class="card profile-hero" aria-labelledby="perfilTitulo">
+          <div class="profile-cover" aria-hidden="true"></div>
+          <div class="profile-identity">
+            <div class="av profile-avatar" id="perfilAvatar" aria-hidden="true"></div>
+            <div class="profile-identity-copy">
+              <h2 id="perfilTitulo">Perfil personal</h2>
+              <p id="perfilUsuario"></p>
+              <div class="profile-meta">
+                <span><svg class="i" data-i="shield"></svg><span id="perfilRol"></span></span>
+                <span id="perfilExtensionBox" hidden><svg class="i" data-i="phone"></svg><span id="perfilExtension"></span></span>
               </div>
             </div>
-          </article>
+            <button class="btn profile-photo-action" type="button" data-profile-target="perfilArchivo"><svg class="i" data-i="edit"></svg>Editar foto</button>
+          </div>
+        </article>
+
+        <div class="profile-layout">
+          <nav class="card profile-nav" aria-label="Secciones de Mi perfil" data-miembro>
+            <button type="button" data-profile-target="perfilDatos"><svg class="i" data-i="users"></svg>Datos personales<svg class="i" data-i="chev"></svg></button>
+            <button type="button" data-profile-target="perfilSeguridad"><svg class="i" data-i="shield"></svg>Seguridad y acceso<svg class="i" data-i="chev"></svg></button>
+            <button type="button" data-profile-target="perfilAvisos" data-miembro><svg class="i" data-i="bell"></svg>Notificaciones<svg class="i" data-i="chev"></svg></button>
+          </nav>
+          <div class="profile-sections">
+            <article class="card profile-panel" id="perfilDatos" tabindex="-1">
+              <div class="card-h"><span class="ico b"><svg class="i" data-i="users"></svg></span><div><h3 id="perfilDatosTitulo">Datos personales</h3><p data-miembro>Tu nombre visible en el directorio de OpenPulse.</p></div></div>
+              <div class="card-b profile-grid">
+                <form id="perfilForm" class="profile-form" data-miembro>
+                  <div class="profile-names">
+                    <label>Nombres<input class="in" name="nombres" autocomplete="given-name" maxlength="75" required></label>
+                    <label>Apellidos<input class="in" name="apellidos" autocomplete="family-name" maxlength="75" required></label>
+                  </div>
+                  <button class="btn mint" type="submit" disabled><svg class="i" data-i="check"></svg>Guardar perfil</button>
+                </form>
+                <form id="perfilFotoForm" class="profile-form">
+                  <p class="profile-form-title" data-miembro>Foto de perfil</p>
+                  <label class="profile-file">
+                    <span class="ico b"><svg class="i" data-i="upload"></svg></span>
+                    <span><strong id="perfilNombreFoto">Elegir imagen</strong><small id="perfilFotoAyuda">JPEG, PNG o WebP fijo, hasta 5 MB</small></span>
+                    <input class="profile-file-input" id="perfilArchivo" name="archivo" type="file" accept="image/jpeg,image/png,image/webp" aria-label="Elegir foto de perfil" aria-describedby="perfilFotoAyuda" required>
+                  </label>
+                  <div class="account-actions">
+                    <button class="btn" type="submit" disabled><svg class="i" data-i="upload"></svg>Subir foto</button>
+                    <button class="btn danger" type="button" id="perfilQuitarFoto" hidden><svg class="i" data-i="trash"></svg>Quitar foto</button>
+                  </div>
+                </form>
+                <p class="profile-status" id="perfilEstado" role="status"></p>
+              </div>
+            </article>
+
+            <article class="card profile-panel" id="perfilSeguridad" tabindex="-1">
+              <div class="card-h"><span class="ico g"><svg class="i" data-i="shield"></svg></span><div><h3>Seguridad y acceso</h3><p>Métodos de inicio de sesión gestionados por Keycloak.</p></div></div>
+              <div class="profile-rows">
+                <div class="profile-row">
+                  <div class="profile-row-copy"><span class="ico b"><svg class="i" data-i="mail"></svg></span><div><h4>Correo de recuperación</h4><p id="accountEmail">—</p></div></div>
+                  <a class="btn" data-link="keycloak_cuenta" data-miembro><svg class="i" data-i="edit"></svg>Vincular o cambiar correo</a>
+                </div>
+                <div class="profile-row">
+                  <div class="profile-row-copy"><span class="ico p"><svg class="i" data-i="key"></svg></span><div><h4>Contraseña</h4><p>Confirma tu identidad en una pestaña segura.</p></div></div>
+                  <a class="btn" id="perfilContrasena" href="/auth/cambiar-contrasena" target="_blank" rel="noopener">Cambiar contraseña <svg class="i" data-i="ext"></svg></a>
+                </div>
+                <div class="profile-row">
+                  <div class="profile-row-copy"><span class="ico g"><svg class="i" data-i="shield"></svg></span><div><h4>Verificación en dos pasos</h4><p>Administra los autenticadores que protegen tu cuenta.</p></div></div>
+                  <div class="account-actions">
+                    <a class="btn" data-link="keycloak_seguridad"><svg class="i" data-i="shield"></svg>Administrar autenticadores</a>
+                    <button class="btn danger" id="disableMfa" type="button">Desactivar 2FA</button>
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            <article class="card profile-panel" id="perfilAvisos" tabindex="-1" data-miembro>
+              <div class="profile-row profile-notifications">
+                <div class="profile-row-copy"><span class="ico o"><svg class="i" data-i="bell"></svg></span><div><h3>Notificaciones</h3><p id="perfilAvisosResumen">Mensajes de Talk y llamadas perdidas.</p></div></div>
+                <a class="btn" id="perfilAbrirAvisos" href="#notificaciones" data-miembro><svg class="i" data-i="bell"></svg>Abrir bandeja</a>
+              </div>
+            </article>
+          </div>
         </div>
       </section>
 
@@ -185,7 +338,12 @@
         </div>
         <div class="card phone-history">
           <div class="card-h"><div class="ico b"><svg class="i" data-i="phone"></svg></div><div><h3>Llamadas recientes</h3><p>Solo llamadas gestionadas desde tu navegador</p></div></div>
-          <ul id="callHistory" class="call-history" aria-label="Llamadas recientes"></ul>
+          <ul id="callHistory" class="call-history compact-history" aria-label="Llamadas recientes"></ul>
+          <nav class="admin-pages call-pages" aria-label="Páginas del historial">
+            <button type="button" class="btn sm" id="callPrev" disabled>Anterior</button>
+            <span id="callPage" role="status"></span>
+            <button type="button" class="btn sm" id="callNext" disabled>Siguiente</button>
+          </nav>
         </div>
       </section>
 
@@ -197,12 +355,14 @@
         <div class="card chat-app" id="chatApp">
           <aside class="chat-lista">
             <div class="chat-lista-h"><b>Conversaciones</b>
-              <select class="in chat-nuevo" id="chatNuevo" aria-label="Nuevo chat"><option value="">+ Nuevo chat</option></select></div>
+              <button class="btn sm chat-nuevo" id="chatNuevo" type="button" aria-haspopup="dialog"><svg class="i" data-i="plus"></svg>Nuevo chat</button></div>
             <div class="chat-salas" id="chatSalas"><div class="row crumbs">Cargando…</div></div>
           </aside>
           <section class="chat-hilo">
             <header class="chat-hilo-h" id="chatCab"><span class="crumbs">Elige una conversación de la lista</span></header>
-            <div class="chat-msgs" id="chatMsgs" aria-live="polite"></div>
+            <div class="chat-msgs" id="chatMsgs" aria-live="polite">
+              <div class="chat-start"><span class="ico b"><svg class="i" data-i="msg"></svg></span><h3>Abre una conversación</h3><p>Elige un chat o busca a alguien del equipo.</p><button class="btn sm" type="button" data-nuevo-contacto>Buscar contacto</button></div>
+            </div>
             <form class="chat-form" id="chatForm" autocomplete="off">
               <textarea class="in" id="chatTexto" rows="1" maxlength="4000" placeholder="Escribe un mensaje…" title="Enter envía · Shift+Enter hace un salto de línea" disabled></textarea>
               <button class="btn mint" id="chatEnviar" type="submit" disabled title="Enviar"><svg class="i" data-i="send"></svg></button>
@@ -254,7 +414,7 @@
       <section data-page="asistente" class="hidden">
         <h1 class="page" id="assistantPageTitle">Asistente IA</h1>
         <p class="lead" id="assistantPageLead">Consulta cómo usar la plataforma y prepara borradores para tu equipo.</p>
-        <div class="tabs">
+        <div class="tabs" data-miembro>
           <button data-tab="chat" class="on"><svg class="i" data-i="spark"></svg>Chat</button>
           <button data-tab="actas"><svg class="i" data-i="file"></svg>Actas de reunión</button>
         </div>
@@ -273,6 +433,7 @@
           <header class="chat-header">
             <div class="ico o"><svg class="i" data-i="spark"></svg></div>
             <div class="who"><h2 id="chatTitle">Nueva conversación</h2><span id="chatProvider">Guía de OpenPulse e IA local</span></div>
+            <button class="btn sm hidden" id="chatGuideOpen" type="button" aria-haspopup="dialog" data-gestion><svg class="i" data-i="file"></svg>Ver guía</button>
             <div class="chat-actions" id="chatActions" hidden>
               <button class="btn sm" id="chatRename" type="button" aria-label="Renombrar conversación" title="Renombrar"><svg class="i" data-i="edit"></svg></button>
               <button class="btn sm" id="chatPin" type="button" aria-label="Fijar conversación" title="Fijar" aria-pressed="false"><svg class="i" data-i="pin"></svg></button>
@@ -282,14 +443,20 @@
           <div class="msgs" id="msgs" role="log" aria-label="Mensajes del asistente" aria-live="off">
             <div class="empty" id="chatEmpty">
               <div class="ico o"><svg class="i" data-i="spark"></svg></div>
-              <h3>¿En qué te ayudo?</h3>
-              <p>Pregunta sobre OpenPulse o prepara un borrador para tu equipo.</p>
+              <h3 id="chatEmptyTitle">¿En qué te ayudo?</h3>
+              <p id="chatEmptyLead">Busca un contacto, consulta la guía o prepara un borrador.</p>
+              <div class="assistant-shortcuts" data-miembro>
+                <button class="btn sm" type="button" data-asistente-contacto="telefono"><svg class="i" data-i="phone"></svg>Llamar a alguien</button>
+                <button class="btn sm" type="button" data-asistente-contacto="chat"><svg class="i" data-i="msg"></svg>Abrir un chat</button>
+              </div>
             </div>
           </div>
-          <p class="chat-faq-title" id="chatFaqTitle">Preguntas frecuentes</p>
-          <div class="chips" id="chips" aria-labelledby="chatFaqTitle">
-            <button class="chip">¿Cómo llamo desde el navegador?</button>
-            <button class="chip">¿Cómo reviso y publico un acta?</button>
+          <div class="chat-suggestions" id="chatSuggestions">
+            <p class="chat-faq-title" id="chatFaqTitle">Preguntas frecuentes</p>
+            <div class="chips" id="chips" aria-labelledby="chatFaqTitle">
+              <button class="chip">¿Cómo llamo desde el navegador?</button>
+              <button class="chip">¿Cómo reviso y publico un acta?</button>
+            </div>
           </div>
           <fieldset class="chat-mode" id="chatMode" aria-describedby="chatModeNotice">
             <legend>Modo de respuesta</legend>
@@ -312,7 +479,7 @@
 
         <div data-tabp="actas" class="hidden">
           <div class="steps">
-            <div class="step on" data-step="1"><b>1</b>La IA genera</div>
+            <div class="step on" data-step="1"><b>1</b>Preparar la fuente</div>
             <div class="step" data-step="2"><b>2</b>Una persona revisa</div>
             <div class="step" data-step="3"><b>3</b>Se publica en Talk</div>
           </div>
@@ -332,6 +499,14 @@
               <details style="margin-top:12px"><summary class="crumbs" style="cursor:pointer">…o pega el texto de la reunión (sin audio)</summary>
                 <textarea class="in" id="actaTexto" maxlength="24000" aria-label="Transcripción de la reunión" placeholder="Pega aquí la transcripción o el dictado" style="margin-top:8px"></textarea>
               </details>
+              <div id="actaTareaCampo" class="hidden">
+                <label class="f" for="actaTarea">Procesamiento del audio</label>
+                <select class="in" id="actaTarea" aria-describedby="actaLimite">
+                  <option value="transcribe">Transcribir en el idioma original</option>
+                  <option value="translate">Traducir el audio a inglés</option>
+                </select>
+                <p class="crumbs" id="actaLimite"></p>
+              </div>
               <div style="display:flex;gap:10px;align-items:center;margin-top:16px">
                 <button class="btn mint" id="genBtn"><svg class="i" data-i="spark"></svg>Generar borrador</button>
                 <span id="genInfo" class="crumbs"></span>
@@ -342,6 +517,7 @@
 
           <div id="actaRev" class="hidden">
             <div class="metrics" id="metrics"></div>
+            <p class="note hidden" id="actaModoNota"></p>
             <div class="grid g-7-5">
               <div class="card">
                 <div class="card-h"><div class="ico g"><svg class="i" data-i="check"></svg></div><div><h3>Borrador editable</h3><p>Corrige lo que haga falta. Las marcas se recalculan al publicar.</p></div></div>
@@ -356,10 +532,11 @@
                 </div>
               </div>
               <div class="card">
-                <div class="card-h"><div class="ico b"><svg class="i" data-i="mic"></svg></div><div><h3>Fuente: transcripción o chat</h3><p>Si viene de un audio, pulsa la hora para escuchar ese tramo</p></div></div>
+                <div class="card-h"><div class="ico b"><svg class="i" data-i="mic"></svg></div><div><h3 id="actaFuenteTitulo">Fuente de la reunión</h3><p>Si viene de un audio, pulsa la hora para escuchar ese tramo</p></div></div>
                 <div class="card-b">
                   <audio id="player" controls style="width:100%;margin-bottom:10px" class="hidden"></audio>
                   <div class="trans" id="trans"></div>
+                  <button class="btn sm" id="dlFuente" type="button" style="margin-top:10px"><svg class="i" data-i="file"></svg>Descargar texto</button>
                 </div>
               </div>
             </div>
@@ -396,7 +573,7 @@
         <h2 class="sec">Metas del SLA</h2>
         <p class="sub">El estado compara muestras disponibles con sus metas. Los indicadores pendientes aparecen como «Sin medición».</p>
         <div class="grid g4 sla-goals">
-          <article class="card card-b" data-sla="servicio" data-metrica="disponibilidad"><b>Disponibilidad (peor servicio)</b><strong>≥ 99,5 % <small>mensual</small></strong><span class="pill wait">Sin medición</span></article>
+          <article class="card card-b" data-sla="servicio" data-metrica="disponibilidad"><b>Disponibilidad (peor servicio)</b><strong>≥ 99,5 % <small>en 30 días</small></strong><span class="pill wait">Sin medición</span></article>
           <article class="card card-b" data-sla="servicio" data-metrica="latencia"><b>Tiempo de respuesta (peor servicio)</b><strong>≤ 1000 ms</strong><span class="pill wait">Sin medición</span></article>
           <article class="card card-b" data-sla="voz" data-metrica="jitter"><b>Jitter de voz</b><strong>≤ 30 ms</strong><span class="pill wait">Sin medición</span></article>
           <article class="card card-b" data-sla="voz" data-metrica="perdida"><b>Pérdida de paquetes</b><strong>≤ 1 %</strong><span class="pill wait">Sin medición</span></article>
@@ -404,7 +581,7 @@
           <article class="card card-b" data-sla="colaboracion"><b>Entrega de chat</b><strong>≤ 2 s <small>(p95)</small></strong><span class="pill wait">Sin medición en vivo</span></article>
           <article class="card card-b" data-sla="colaboracion"><b>Cambio de presencia</b><strong>≤ 5 s</strong><span class="pill wait">Sin medición en vivo</span></article>
           <article class="card card-b" data-sla="colaboracion"><b>Apertura de documentos</b><strong>≤ 5 s <small>en Collabora</small></strong><span class="pill wait">Sin medición</span></article>
-          <article class="card card-b" data-sla="voz" data-metrica="llamadas"><b>Llamadas dentro de SLA</b><strong>≥ 95 %</strong><span class="pill wait">Sin medición</span></article>
+          <article class="card card-b" data-sla="voz" data-metrica="llamadas"><b>Canales de voz dentro del SLA</b><strong>≥ 95 %</strong><span class="pill wait">Sin medición</span></article>
           <article class="card card-b" data-sla="continuidad"><b>Restauración (RTO)</b><strong>≤ 4 h</strong><span class="pill wait">Sin medición</span></article>
           <article class="card card-b" data-sla="voz" data-metrica="marcado"><b>Marcado DSCP voz</b><strong>EF (46)</strong><span class="pill wait">Sin lectura de configuración</span></article>
         </div>
@@ -422,60 +599,130 @@
       </section>
 
       <section data-page="admin" class="hidden" aria-labelledby="adminTitle">
-        <h1 class="page" id="adminTitle">Panel de administración</h1>
-        <p class="lead">Gestiona cuentas, seguridad de las sesiones y actividad de OpenPulse.</p>
-        <nav class="tabs admin-tabs" aria-label="Panel de administración">
+        <header class="workspace-page-head admin-header">
+          <div><h1 class="page" id="adminTitle">Panel de administración</h1><p class="lead">Gestiona el acceso del equipo y supervisa las comunicaciones.</p></div>
+          <nav class="tabs admin-tabs" aria-label="Panel de administración">
           <button type="button" class="on" data-admin-tab="resumen" aria-pressed="true"><svg class="i" data-i="grid"></svg>Vista general</button>
           <button type="button" data-admin-tab="usuarios" aria-pressed="false"><svg class="i" data-i="users"></svg>Usuarios</button>
           <button type="button" data-admin-tab="configuracion" aria-pressed="false"><svg class="i" data-i="shield"></svg>Configuración</button>
           <button type="button" data-admin-tab="auditoria" aria-pressed="false"><svg class="i" data-i="file"></svg>Auditoría</button>
-        </nav>
+          </nav>
+        </header>
         <p id="adminStatus" class="admin-status" role="status"></p>
 
         <div data-admin-panel="resumen">
           <div class="grid g4 admin-kpis" aria-label="Indicadores de administración">
-            <article class="card card-b"><span>Sesiones del portal</span><strong id="adminSessions">—</strong></article>
-            <article class="card card-b"><span>Eventos de hoy (UTC)</span><strong id="adminEvents">—</strong></article>
-            <article class="card card-b"><span>Servicios disponibles</span><strong id="adminServicesCount">—</strong></article>
-            <article class="card card-b"><span>Tiempo máximo de sesión</span><strong id="adminTimeout">—</strong></article>
+            <a class="card workspace-kpi-link" href="#admin-usuarios"><span class="ico b"><svg class="i" data-i="users"></svg></span><div><span>Sesiones del portal</span><strong id="adminSessions">—</strong></div></a>
+            <a class="card workspace-kpi-link" href="#admin-auditoria"><span class="ico p"><svg class="i" data-i="file"></svg></span><div><span>Eventos de hoy (UTC)</span><strong id="adminEvents">—</strong></div></a>
+            <a class="card workspace-kpi-link" href="#operacion"><span class="ico g"><svg class="i" data-i="pulse"></svg></span><div><span>Servicios disponibles</span><strong id="adminServicesCount">—</strong></div></a>
+            <a class="card workspace-kpi-link" href="#admin-configuracion"><span class="ico o"><svg class="i" data-i="shield"></svg></span><div><span>Tiempo máximo de sesión</span><strong id="adminTimeout">—</strong></div></a>
           </div>
-          <article class="card admin-card">
-            <div class="card-h"><div><h2>Estado de los servicios</h2><p>Comprobaciones de conectividad y respuesta.</p></div><button class="btn sm" id="adminRefresh" type="button">Actualizar</button></div>
-            <div id="adminServices" class="admin-services"></div>
-          </article>
+          <div class="workspace-admin-grid">
+            <article class="card admin-card admin-services-card">
+              <div class="card-h workspace-card-head"><div class="ico g"><svg class="i" data-i="pulse"></svg></div><div><h2>Estado de los servicios</h2></div><button class="btn sm" id="adminRefresh" type="button">Actualizar</button></div>
+              <div id="adminServices" class="admin-services"></div>
+            </article>
+            <article class="card admin-card admin-activity-card">
+              <div class="card-h workspace-card-head"><div class="ico p"><svg class="i" data-i="file"></svg></div><div><h2>Actividad de hoy</h2></div><a class="btn sm" href="#admin-auditoria">Ver auditoría</a></div>
+              <ul class="workspace-activity" id="adminActividad"></ul>
+            </article>
+          </div>
+
+          <section class="card admin-card admin-followup" aria-labelledby="adminFollowupTitle">
+            <header class="card-h"><h2 id="adminFollowupTitle">Seguimiento del equipo</h2></header>
+            <div class="admin-followup-grid">
+              <a href="#admin-usuarios">
+                <span class="ico b"><svg class="i" data-i="users"></svg></span>
+                <span><strong>Usuarios del sistema</strong><small id="adminFollowMembers">Consultando…</small></span>
+                <svg class="i" data-i="chev" aria-hidden="true"></svg>
+              </a>
+              <a href="#admin-invitaciones">
+                <span class="ico p"><svg class="i" data-i="mail"></svg></span>
+                <span><strong>Invitaciones pendientes</strong><small id="adminFollowInvites">Consultando…</small></span>
+                <svg class="i" data-i="chev" aria-hidden="true"></svg>
+              </a>
+              <a href="#emergencias">
+                <span class="ico o"><svg class="i" data-i="alert"></svg></span>
+                <span><strong>Canal de emergencias</strong><small id="adminFollowEmergency">Consultando…</small></span>
+                <svg class="i" data-i="chev" aria-hidden="true"></svg>
+              </a>
+            </div>
+          </section>
         </div>
 
         <article class="card admin-card hidden" data-admin-panel="usuarios">
-          <div class="card-h"><div><h2>Directorio de usuarios</h2><p>Una suspensión impide el acceso con la cuenta de Keycloak y revoca su sesión del portal.</p></div></div>
-          <form id="adminUserFilter" class="admin-filters card-b">
-            <label>Usuario o nombre <input class="in" id="adminUserSearch" type="search" maxlength="100" placeholder="Buscar cuenta"></label>
-            <button class="btn" type="submit">Buscar</button>
-          </form>
-          <div class="admin-table" role="region" tabindex="0" aria-label="Usuarios de OpenPulse">
-            <table class="t"><thead><tr><th>Usuario</th><th>Nombre</th><th>Estado</th><th>Acción</th></tr></thead><tbody id="adminUsers"></tbody></table>
+          <div class="card-h admin-user-header">
+            <div><h2>Directorio de usuarios</h2><p id="adminUserHelp">Cuentas que ya pertenecen al sistema.</p></div>
+            <button class="btn mint" id="adminAbrirInv" type="button" aria-haspopup="dialog"><svg class="i" data-i="plus"></svg>Invitar usuario</button>
           </div>
-          <div class="admin-pages"><button class="btn sm" id="adminUserPrev" type="button">Anterior</button><span id="adminUserPage"></span><button class="btn sm" id="adminUserNext" type="button">Siguiente</button></div>
+          <div class="admin-directory-views" aria-label="Vistas del directorio" role="group">
+            <button class="btn" type="button" data-admin-grupo="miembros" aria-pressed="true">
+              <span class="ico g"><svg class="i" data-i="users" aria-hidden="true"></svg></span>
+              <span>Usuarios del sistema</span><span class="directory-count" id="adminCountMembers" hidden></span>
+            </button>
+            <button class="btn" type="button" data-admin-grupo="invitaciones" aria-pressed="false">
+              <span class="ico p"><svg class="i" data-i="mail" aria-hidden="true"></svg></span>
+              <span>Invitaciones</span><span class="directory-count" id="adminCountInvites" hidden></span>
+            </button>
+          </div>
+          <form id="adminUserFilter" class="admin-filters card-b directory-filters">
+            <label class="directory-search">Nombre, usuario o correo
+              <input class="in" id="adminUserSearch" type="search" maxlength="100" placeholder="Buscar por nombre, usuario o correo">
+            </label>
+            <label>Acceso<select class="in" id="adminUserAccess"><option value="todos">Todos</option><option value="activas">Activas</option><option value="suspendidas">Suspendidas</option></select></label>
+            <label id="adminInviteFilter" hidden>Envío<select class="in" id="adminUserDelivery"><option value="todos">Todos</option><option value="enviada">Enviada</option><option value="pendiente">Pendiente de envío</option></select></label>
+            <label>Orden<select class="in" id="adminUserSort"><option value="usuario">Usuario (A–Z)</option><option value="nombre">Nombre (A–Z)</option><option value="recientes">Más recientes</option></select></label>
+            <div class="directory-filter-actions">
+              <button class="btn mint" type="submit"><svg class="i" data-i="search" aria-hidden="true"></svg>Buscar</button>
+              <button class="btn" id="adminUserClear" type="button">Limpiar filtros</button>
+            </div>
+          </form>
+          <div class="admin-table" role="region" tabindex="0" aria-label="Directorio de OpenPulse">
+            <table class="t"><thead><tr><th scope="col">Usuario</th><th scope="col">Nombre y correo</th><th scope="col">Acceso</th><th scope="col" id="adminInviteColumn" hidden>Invitación</th><th scope="col">Acciones</th></tr></thead><tbody id="adminUsers"></tbody></table>
+          </div>
+          <div class="admin-pages directory-pages"><span id="adminUserTotal" aria-live="polite"></span><button class="btn sm" id="adminUserPrev" type="button">Anterior</button><span id="adminUserPage"></span><button class="btn sm" id="adminUserNext" type="button">Siguiente</button></div>
         </article>
 
-        <article class="card admin-card hidden" data-admin-panel="configuracion">
-          <div class="card-h"><div><h2>Acceso y asistentes</h2><p>Los cambios se aplican en el servidor.</p></div></div>
-          <form id="adminPolicy" class="card-b admin-policy">
-            <label class="admin-policy-field"><span><b>Tiempo máximo de sesión</b><small>De 5 a 480 minutos desde el inicio. Reducirlo también acorta las sesiones abiertas.</small></span><input class="in" id="adminMinutes" type="number" min="5" max="480" step="1" required aria-label="Tiempo máximo de sesión en minutos"></label>
-            <label class="admin-policy-field"><span><b>IA local</b><small>Controla Ollama en el asistente y el procesamiento de actas.</small></span><input id="adminLocalAi" type="checkbox"></label>
-            <label class="admin-policy-field"><span><b>IA externa</b><small>Permite usar los proveedores configurados, como Gemini. La guía sigue disponible.</small></span><input id="adminExternalAi" type="checkbox"></label>
-            <button class="btn mint" type="submit">Guardar configuración</button>
+        <div class="admin-settings hidden" data-admin-panel="configuracion">
+          <form id="adminPolicy" class="admin-policy">
+            <section class="card admin-card admin-setting" aria-labelledby="adminAccessTitle">
+              <div class="card-h"><span class="ico b"><svg class="i" data-i="shield"></svg></span><h2 id="adminAccessTitle">Acceso y sesiones</h2></div>
+              <div class="card-b">
+                <label class="admin-policy-field">
+                  <span><b>Tiempo máximo de sesión</b><small>5 a 480 minutos desde el inicio. Un límite menor también acorta las sesiones abiertas.</small></span>
+                  <input class="in" id="adminMinutes" type="number" min="5" max="480" step="1" required aria-label="Tiempo máximo de sesión en minutos">
+                </label>
+              </div>
+            </section>
+            <section class="card admin-card admin-setting" aria-labelledby="adminAiTitle">
+              <div class="card-h"><span class="ico p"><svg class="i" data-i="spark"></svg></span><h2 id="adminAiTitle">Proveedores de IA</h2></div>
+              <div class="card-b">
+                <label class="admin-policy-field"><span><b>IA local</b><small>Whisper y Ollama cuando está habilitado.</small></span><input id="adminLocalAi" type="checkbox" role="switch"></label>
+                <label class="admin-policy-field"><span><b>IA externa</b><small>Proveedores configurados, como Gemini.</small></span><input id="adminExternalAi" type="checkbox" role="switch"></label>
+              </div>
+            </section>
+            <div class="admin-save-settings"><button class="btn mint" type="submit">Guardar configuración</button></div>
           </form>
-        </article>
+          <section class="card admin-card admin-setting" aria-labelledby="adminEmergencyTitle">
+            <div class="card-h"><span class="ico o"><svg class="i" data-i="alert"></svg></span><h2 id="adminEmergencyTitle">Canal de emergencias</h2></div>
+            <div class="card-b admin-emergency-tools">
+              <span class="pill wait" id="adminEmergencyState" role="status">Consultando privacidad…</span>
+              <a class="btn" href="#emergencias"><svg class="i" data-i="shield"></svg>Configurar privacidad</a>
+            </div>
+          </section>
+        </div>
 
         <article class="card admin-card hidden" data-admin-panel="auditoria">
-          <div class="card-h"><div><h2>Registro de auditoría</h2><p>Actividad, accesos y cambios de estado. Retención máxima de seis meses.</p></div></div>
+          <div class="card-h admin-log-header">
+            <div><h2>Registro de auditoría</h2><p>Actividad, accesos y cambios de estado. Retención de hasta seis meses.</p></div>
+            <button class="btn" type="button" id="adminExport"><svg class="i" data-i="down"></svg>Descargar CSV</button>
+          </div>
           <form id="adminLogFilter" class="admin-filters card-b">
             <label>Desde (UTC) <input class="in" id="adminLogFrom" type="date" required></label>
             <label>Hasta (UTC) <input class="in" id="adminLogTo" type="date" required></label>
             <label>Categoría <select class="in" id="adminLogCategory"><option value="">Todas</option><option>Acceso</option><option>Usuarios</option><option>Configuración</option><option>IA</option><option>Servicios</option><option>Portal</option></select></label>
-            <label>Buscar <input class="in" id="adminLogSearch" type="search" maxlength="100" placeholder="Usuario o evento"></label>
-            <button class="btn" type="submit">Filtrar</button>
-            <button class="btn" id="adminExport" type="button"><svg class="i" data-i="down"></svg>Descargar CSV</button>
+            <label class="admin-log-search">Buscar <input class="in" id="adminLogSearch" type="search" maxlength="100" placeholder="Usuario o evento"></label>
+            <button class="btn mint" type="submit"><svg class="i" data-i="search"></svg>Filtrar</button>
           </form>
           <div class="admin-table" role="region" tabindex="0" aria-label="Auditoría de OpenPulse">
             <table class="t"><thead><tr><th>Fecha UTC</th><th>Categoría</th><th>Evento</th><th>Actor</th><th>Resultado</th><th>Detalle</th></tr></thead><tbody id="adminLogs"></tbody></table>
@@ -484,6 +731,21 @@
         </article>
       </section>
     </main>
+
+    <dialog class="portal-dialog admin-guide" id="chatGuideDialog" aria-labelledby="chatGuideTitle">
+      <header class="dialog-head">
+        <span class="ico p"><svg class="i" data-i="file" aria-hidden="true"></svg></span>
+        <div><h2 id="chatGuideTitle">Guía de administración</h2><p>Elige un tema para consultar sus procedimientos.</p></div>
+        <form method="dialog"><button class="btn sm dialog-close" type="submit" aria-label="Cerrar guía">×</button></form>
+      </header>
+      <div id="chatGuideGroups" class="admin-guide-groups"></div>
+      <nav class="admin-guide-links" aria-label="Accesos de gestión">
+        <a class="link" href="#admin-invitaciones">Invitaciones</a>
+        <a class="link" href="#admin-auditoria">Auditoría</a>
+        <a class="link" href="#operacion">Operación y SLA</a>
+        <a class="link" href="#emergencias">Emergencias</a>
+      </nav>
+    </dialog>
 
     <dialog class="portal-dialog" id="keypadDialog" aria-labelledby="keypadTitle">
       <header class="dialog-head">
@@ -505,6 +767,43 @@
         <div class="dialog-actions"><button class="btn" id="actionCancel" type="submit" value="cancel" formnovalidate>Cancelar</button><button class="btn mint" id="actionAccept" type="submit" value="accept">Aceptar</button></div>
       </form>
     </dialog>
+    <dialog class="portal-dialog workspace-dialog" id="contactoDialog" aria-labelledby="contactoTitulo">
+      <header class="dialog-head"><div><h2 id="contactoTitulo">Nuevo chat</h2><p>Busca por nombre o apellido.</p></div><form method="dialog" class="dialog-close"><button class="btn sm" type="submit" aria-label="Cerrar">×</button></form></header>
+      <div class="dialog-body"><label for="contactoBuscar">Buscar en el directorio</label><input class="in" type="search" id="contactoBuscar" maxlength="100" autocomplete="off" autofocus><ul class="contact-results" id="contactoLista" aria-label="Resultados"></ul></div>
+    </dialog>
+    <dialog class="portal-dialog workspace-dialog" id="inboxDialog" aria-labelledby="inboxTitulo">
+      <header class="dialog-head"><div><h2 id="inboxTitulo">Notificaciones</h2><p id="inboxResumen"></p></div><form method="dialog" class="dialog-close"><button class="btn sm" type="submit" aria-label="Cerrar">×</button></form></header>
+      <div class="dialog-body"><div class="account-actions"><a class="btn sm mint" href="#notificaciones" id="inboxTodas">Ver bandeja</a><button class="btn sm" type="button" id="inboxLeer">Marcar todas como leídas</button></div><ul class="contact-results" id="inboxLista"></ul></div>
+    </dialog>
+    <dialog class="portal-dialog workspace-dialog" id="adminInvDialog" aria-labelledby="adminInvTitulo">
+      <header class="dialog-head invite-heading">
+        <span class="ico p" aria-hidden="true"><svg class="i" data-i="mail"></svg></span>
+        <div><h2 id="adminInvTitulo">Invitar usuario</h2><p>Keycloak envía un enlace de activación por correo.</p></div>
+        <form method="dialog" class="dialog-close"><button class="btn sm" type="submit" aria-label="Cerrar">×</button></form>
+      </header>
+      <form class="dialog-body profile-form" id="adminInvForm">
+        <div class="profile-names">
+          <label>Nombres<input class="in" name="nombres" maxlength="75" required></label>
+          <label>Apellidos<input class="in" name="apellidos" maxlength="75" required></label>
+        </div>
+        <label>Correo<input class="in" name="correo" type="email" maxlength="254" required></label>
+        <p class="sub">La cuenta tendrá un usuario del tipo nombre.apellido. La persona elegirá su contraseña desde el enlace.</p>
+        <button class="btn mint" type="submit"><svg class="i" data-i="send"></svg>Crear y enviar invitación</button>
+        <p class="profile-status" id="adminInvStatus" role="status" hidden></p>
+        <div class="invite-pending" id="adminInvPending" hidden>
+          <span class="ico o" aria-hidden="true"><svg class="i" data-i="alert"></svg></span>
+          <div>
+            <strong>Cuenta creada. Correo pendiente.</strong>
+            <p id="adminInvPendingText" role="status"></p>
+            <p>Revisa el correo del realm en Keycloak y usa <b>Reenviar invitación</b> en el directorio.</p>
+            <div class="account-actions">
+              <a class="btn sm" id="adminSmtpLink" target="_blank" rel="noopener">Abrir Keycloak <svg class="i" data-i="ext"></svg></a>
+              <button class="btn sm" id="adminInvFind" type="button">Ver cuenta <svg class="i" data-i="chev"></svg></button>
+            </div>
+          </div>
+        </div>
+      </form>
+    </dialog>
     <div class="callbar hidden" id="callBar" role="dialog" aria-live="polite"></div>
     <div class="avisos" id="avisos" aria-live="polite"></div>
     <audio id="remoteAudio" autoplay></audio>
@@ -512,7 +811,9 @@
   </div>
 </div>
 <script src="/static/vendor/jssip-3.10.1.min.js"></script>
-<script src="/static/admin.js?v=20261130-resp"></script>
-<script src="/static/app.js?v=20261130-resp-por-rol"></script>
+<script src="/static/admin.js?v=panel-seguimiento"></script>
+<script src="/static/trabajo.js?v=canal-emergencias"></script>
+<script src="/static/emergencias.js?v=espacio-gestion"></script>
+<script src="/static/app.js?v=espacio-gestion"></script>
 </body>
 </html>

@@ -42,6 +42,20 @@ def listar(propietario):
     return [{**json.loads(payload), "fecha": fecha} for fecha, payload in rows]
 
 
+def paginar(propietario, pagina):
+    por_pagina = 5
+    with closing(_db()) as db:
+        db.execute("BEGIN")
+        total = db.execute("SELECT COUNT(*) FROM llamadas WHERE propietario = ?", (propietario,)).fetchone()[0]
+        paginas = max(1, (total + por_pagina - 1) // por_pagina)
+        pagina = min(pagina, paginas)
+        filas = db.execute("""SELECT fecha, payload FROM llamadas WHERE propietario = ?
+            ORDER BY fecha DESC, id DESC LIMIT ? OFFSET ?""",
+            (propietario, por_pagina, (pagina - 1) * por_pagina)).fetchall()
+    return {"pagina": pagina, "paginas": paginas, "total": total,
+            "llamadas": [{**json.loads(payload), "fecha": fecha} for fecha, payload in filas]}
+
+
 def registrar(propietario, llamada):
     with closing(_db()) as db, db:
         db.execute("INSERT OR IGNORE INTO llamadas (propietario, id, payload) VALUES (?, ?, ?)",

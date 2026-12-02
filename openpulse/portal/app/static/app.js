@@ -2,6 +2,9 @@
 "use strict";
 
 const ICONOS = {
+  search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 8-8 2 2-2 2 1.5 1.5L18 12l-2-2-3 3"/>',
+  bell: '<path d="M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/>',
   moon: '<path d="M20.9 13.4A9 9 0 0 1 10.6 3.1a9 9 0 1 0 10.3 10.3Z"/>',
   edit: '<path d="m16 3 5 5L9 20l-6 1 1-6Z"/><path d="m13 6 5 5"/>',
   pin: '<path d="m16 3 5 5-4 2-2 5v2l-8-8h2l5-2ZM10 14l-7 7"/>',
@@ -35,9 +38,11 @@ const ICONOS = {
   copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
   mail: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
 };
-const PALETA = [["#e6f7f0", "#0f8a5f"], ["#e8f0fe", "#2563eb"], ["#f1ecfe", "#7c3aed"], ["#fff3e6", "#d97706"], ["#fdecef", "#be123c"]];
-const PAGINAS = { resumen: "Resumen", telefonia: "Telefonía", "chat-video": "Chat y video", nube: "Nube privada", asistente: "Asistente IA", operacion: "Operación y SLA", actas: "Actas de reunión", cuenta: "Mi cuenta", admin: "Panel de administración" };
-const ADMIN_SECCIONES = {admin:"resumen", "admin-resumen":"resumen", "admin-usuarios":"usuarios", "admin-configuracion":"configuracion", "admin-auditoria":"auditoria"};
+const PALETA = ["g", "b", "p", "o", "r"];
+const PAGINAS = { resumen: "Resumen", telefonia: "Telefonía", "chat-video": "Chat y video", nube: "Nube privada", asistente: "Asistente IA", operacion: "Operación y SLA", notificaciones: "Notificaciones", emergencias: "Emergencias", actas: "Actas de reunión", cuenta: "Mi perfil", admin: "Panel de administración" };
+const ADMIN_SECCIONES = {admin:"resumen", "admin-resumen":"resumen", "admin-usuarios":"usuarios", "admin-invitaciones":"usuarios", "admin-configuracion":"configuracion", "admin-auditoria":"auditoria"};
+const VISTAS_MIEMBROS = new Set(["telefonia", "chat-video", "nube", "actas", "notificaciones"]);
+
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -61,7 +66,7 @@ async function api(ruta, opciones = {}) {
   const r = await fetch(ruta, { credentials: "same-origin", ...opciones });
   if (r.status === 401) { salirDelPortal(); throw new Error("Sesión expirada"); }
   const tipo = r.headers.get("content-type") || "";
-  if (!r.ok) throw new Error(await errorApi(r));
+  if (!r.ok) throw Object.assign(new Error(await errorApi(r)), {status:r.status});
   return tipo.includes("json") ? await r.json() : await r.text();
 }
 
@@ -149,9 +154,14 @@ function menuAbierto(abierto) {
 }
 
 function ir() {
-  const p = location.hash.slice(1) || "resumen";
+  let p = location.hash.slice(1) || "resumen";
+  if (S.yo?.administrador && VISTAS_MIEMBROS.has(p)) {
+    p = "resumen";
+    history.replaceState(null, "", "#resumen");
+  }
   const esAdmin = Object.hasOwn(ADMIN_SECCIONES, p);
-  const pagina = esAdmin ? (S.yo?.administrador ? "admin" : "resumen") : (Object.hasOwn(PAGINAS, p) ? p : "resumen");
+  const pagina = esAdmin ? (S.yo?.administrador ? "admin" : "resumen")
+    : Object.hasOwn(PAGINAS, p) && (!["notificaciones", "emergencias"].includes(p) || S.yo?.usuario?.sub) ? p : "resumen";
   if (!S.cfg) return;
   const vista = pagina === "actas" ? "asistente" : pagina;
   $$("[data-page]").forEach((s) => s.classList.toggle("hidden", s.dataset.page !== vista));
@@ -161,11 +171,13 @@ function ir() {
     else a.removeAttribute("aria-current");
   });
   if (vista === "asistente") tab(pagina === "actas" ? "actas" : "chat");
-  $("#crumb").textContent = PAGINAS[pagina];
+  $("#crumb").textContent = S.yo.administrador && pagina === "asistente" ? "Asistente de administración" : PAGINAS[pagina];
   menuAbierto(false);
   if (pagina === "operacion" || pagina === "resumen") cargarEstado();
   if (pagina === "operacion") cargarMonitoreo();
   if (pagina === "admin") seleccionarAdmin(ADMIN_SECCIONES[p]);
+  if (pagina === "notificaciones") abrirBandeja();
+  if (pagina === "emergencias") abrirEmergencias();
   if (pagina === "telefonia") { cargarLlamadas(); cargarGrabaciones(); }
   if (pagina === "resumen" || pagina === "telefonia" || pagina === "chat-video") sincronizarPresencia();
   if (pagina === "chat-video") { cargarReunionesHoy(); cargarSalas(); }
@@ -203,6 +215,19 @@ async function iniciar() {
   }
   try { S.cfg = await api("/api/config"); } catch (e) { mostrarGate(e.message); return; }
   $(".nav a[data-p='admin']").classList.toggle("hidden", !S.yo.administrador);
+  if (S.yo.administrador) {
+    $('[data-page="cuenta"]').classList.add("perfil-admin");
+    $('[data-page="asistente"]').classList.add("admin-assistant");
+    $("#perfilDatosTitulo").textContent = "Foto de perfil";
+    $$("[data-miembro]").forEach((elemento) => elemento.classList.add("hidden"));
+    $$("[data-gestion]").forEach((elemento) => elemento.classList.remove("hidden"));
+    $("#navEquipo").textContent = "Supervisión";
+    $("#inicioDescripcion").textContent = "Consulta la presencia del equipo, el estado de los servicios y la actividad del portal.";
+    $("#chatEmptyTitle").textContent = "¿Qué necesitas gestionar?";
+    $("#chatEmptyLead").textContent = "Consulta sobre usuarios, auditoría y seguridad del portal.";
+    $("#chatIn").placeholder = "Pregunta sobre usuarios, auditoría o servicios…";
+    $('[data-p="asistente"]').lastChild.textContent = "Asistente de administración";
+  }
   iniciarAdmin();
   if (S.yo.requiere_login) {
     programarVencimiento(S.yo);
@@ -226,7 +251,7 @@ async function iniciar() {
       <div class="user-dropdown hidden" id="userMenu">
         <a class="account-link" href="#cuenta">
           ${icon("users")}
-          <span>Mi cuenta</span>
+          <span>Mi perfil</span>
         </a>
         ${S.yo.requiere_login ? `
           <form id="logoutForm" action="/auth/logout" method="post">
@@ -278,17 +303,31 @@ async function iniciar() {
     const b = e.target.closest("[data-llamar]");
     if (b) { e.preventDefault(); marcar(b.dataset.llamar); }
   });
-  prepararTeclado();
+  if (!S.yo.administrador) prepararTeclado();
+  $("#callPrev").onclick = () => cargarLlamadas(paginaLlamadas - 1);
+  $("#callNext").onclick = () => cargarLlamadas(paginaLlamadas + 1);
+  iniciarPerfil();
+  iniciarEmergencias();
   iniciarTelefono();
-  iniciarTalk();
-  iniciarChatNativo();
+  if (S.yo.administrador) {
+    $("#refreshTeamPresence").onclick = sincronizarPresencia;
+    setInterval(sincronizarPresencia, 15000);
+  } else {
+    iniciarNotificaciones();
+    $("#inicioBuscar").onclick = async () => {
+      const persona = await elegirContacto("chat");
+      if (persona) await abrirChatContacto(persona);
+    };
+    iniciarTalk();
+    iniciarChatNativo();
+  }
   $$("[data-refresh]").forEach((b) => { b.onclick = () => {
     cargarEstado();
     if (location.hash === "#operacion") cargarMonitoreo();
   }; });
   $("#exportServices").onclick = exportarServicios;
   iniciarChat();
-  iniciarActas();
+  if (!S.yo.administrador) iniciarActas();
   $$(".tabs button[data-tab]").forEach((b) => { b.onclick = () => { location.hash = b.dataset.tab === "actas" ? "#actas" : "#asistente"; }; });
   window.addEventListener("hashchange", ir);
   ir();
@@ -303,7 +342,7 @@ function prepararTeclado() {
   const principal = $("#telNum");
   const destino = $("#keypadNum");
   const ventana = $("#keypadDialog");
-  const extensiones = new Set([S.cfg.sip.eco, S.cfg.sip.grupo, S.cfg.sip.buzon, ...S.cfg.equipo.map((persona) => persona.ext)]);
+  const extensiones = new Set([S.cfg.sip.eco, S.cfg.sip.grupo, S.cfg.sip.buzon, S.cfg.extension_administracion, ...S.cfg.equipo.map((persona) => persona.ext)]);
   $("#openKeypad").onclick = () => {
     destino.value = principal.value;
     destino.setCustomValidity("");
@@ -340,6 +379,7 @@ function prepararTeclado() {
 
 const sip = (ext) => `sip:${ext}@${S.cfg.host}`;
 function miExtension() {
+  if (S.yo.administrador) return S.cfg.extension_administracion;
   const u = S.yo && S.yo.usuario ? S.yo.usuario.usuario : "";
   const p = S.cfg.equipo.find((x) => x.kc === u || x.nc === u);
   return p ? p.ext : "";
@@ -348,11 +388,11 @@ function miExtension() {
 function pintarDirectorio() {
   const mia = miExtension();
   const filas = S.cfg.equipo.map((p, i) => {
-    const [bg, fg] = PALETA[i % PALETA.length];
-    return `<div class="row"><div class="av" style="background:${bg};color:${fg};position:relative">${esc(iniciales(p.nombre))}<span class="pres-dot" data-pres-dot="${esc(p.nc)}" style="background:var(--muted)" aria-hidden="true"></span></div>
+    const tono = PALETA[i % PALETA.length];
+    return `<div class="row"><div class="av pastel ${tono}">${esc(iniciales(p.nombre))}<span class="pres-dot" data-pres-dot="${esc(p.nc)}" style="background:var(--muted)" aria-hidden="true"></span></div>
       <div class="who"><b>${esc(p.nombre)}${p.ext === mia ? '<span class="me">TÚ</span>' : ""}</b><span>${esc(p.rol)} · <span class="pres-inline" data-pres-txt="${esc(p.nc)}">Consultando…</span></span></div>
       <span class="ext">${esc(p.ext)}</span>
-      <button class="btn sm" data-llamar="${esc(p.ext)}" ${p.ext === mia ? 'style="visibility:hidden"' : ""}>${icon("phone")}Llamar</button></div>`;
+      ${S.yo.administrador ? "" : `<button class="btn sm" data-llamar="${esc(p.ext)}" ${p.ext === mia ? 'style="visibility:hidden"' : ""}>${icon("phone")}Llamar</button>`}</div>`;
   }).join("");
   $("#dirResumen").innerHTML = filas;
   $("#dirTel").innerHTML = filas;
@@ -363,8 +403,11 @@ function tab(nombre) {
     b.classList.toggle("on", b.dataset.tab === nombre);
     b.setAttribute("aria-pressed", String(b.dataset.tab === nombre));
   });
-  $("#assistantPageTitle").textContent = nombre === "actas" ? "Actas de reunión" : "Asistente IA";
-  $("#assistantPageLead").textContent = nombre === "actas"
+  $("#assistantPageTitle").textContent = S.yo.administrador ? "Asistente de administración"
+    : nombre === "actas" ? "Actas de reunión" : "Asistente IA";
+  $("#assistantPageLead").textContent = S.yo.administrador
+    ? "Guía para gestionar el acceso, auditar cambios y supervisar los servicios de OpenPulse."
+    : nombre === "actas"
     ? "Obtén un borrador local, comprueba los acuerdos y apruébalo antes de enviarlo a Talk."
     : "Consulta cómo usar la plataforma y prepara borradores para tu equipo.";
   $$("[data-tabp]").forEach((p) => p.classList.toggle("hidden", p.dataset.tabp !== nombre));
@@ -468,7 +511,9 @@ function pintarSerie(contenedor, puntos, unidad, techo) {
 async function cargarMonitoreo() {
   try {
     const datos = await api("/api/monitoreo");
-    $("#monitorStatus").textContent = "Últimos 30 minutos de los servicios instrumentados.";
+    const origen = datos.medidas.exportador === 1 ? "Exportador operativo" : "Exportador sin respuesta";
+    const voz = datos.medidas.voz_activa || 0;
+    $("#monitorStatus").textContent = `${origen} · ${voz} canales de voz con RTCP válido · cobertura mensual ${decimalEs.format(datos.cobertura_30d_pct)} %.`;
     pintarSerie($("#promDisponibilidad"), datos.series.disponibilidad, " %", 100);
     pintarSerie($("#promLatencia"), datos.series.latencia, " ms");
     for (const tarjeta of $$('[data-metrica]')) {
@@ -478,7 +523,9 @@ async function cargarMonitoreo() {
       const [cumple, unidad, aviso] = METAS_PROMETHEUS[medida];
       const clasificacion = !Number.isFinite(valor) ? "wait" : cumple(valor) ? "ok" : aviso?.(valor) ? "degradado" : "caido";
       estado.className = `pill ${clasificacion}`;
-      estado.textContent = clasificacion === "wait" ? "Sin medición" : medida === "marcado"
+      const sinDatos = medida === "disponibilidad" ? "Cobertura insuficiente en 30 días"
+        : tarjeta.dataset.sla === "voz" && medida !== "marcado" ? "Sin muestra RTCP" : "Sin medición";
+      estado.textContent = clasificacion === "wait" ? sinDatos : medida === "marcado"
         ? `${decimalEs.format(valor)} · ${clasificacion === "ok" ? "Configurado" : "Distinto de EF"}`
         : `${decimalEs.format(valor)}${unidad} · ${{ ok: "Cumple", degradado: "Cerca del límite", caido: "Fuera de meta" }[clasificacion]}`;
     }
@@ -486,6 +533,11 @@ async function cargarMonitoreo() {
     pintarSeguridad(datos.seguridad, datos.medidas);
   } catch (error) {
     $("#monitorStatus").textContent = error.message;
+    for (const tarjeta of $$('[data-metrica]')) {
+      const estado = $(".pill", tarjeta);
+      estado.className = "pill wait";
+      estado.textContent = "Sin actualización";
+    }
   }
 }
 
@@ -494,7 +546,8 @@ function formato(t) {
   return String(t).split("```").map((parte, indice) => indice % 2
     ? `<pre><code>${esc(parte.replace(/^[\w+-]{0,24}\n/, ""))}</code></pre>`
     : esc(parte).replace(/\[([^\]\n]+)\]\(#([a-z-]+)\)/g, (marca, etiqueta, pagina) => {
-      const permitido = Object.hasOwn(ADMIN_SECCIONES, pagina) ? S.yo?.administrador : Object.hasOwn(PAGINAS, pagina);
+      const permitido = Object.hasOwn(ADMIN_SECCIONES, pagina) ? S.yo?.administrador
+        : Object.hasOwn(PAGINAS, pagina) && (!S.yo?.administrador || !VISTAS_MIEMBROS.has(pagina));
       return permitido ? `<a class="chat-guide-link" href="#${pagina}">${etiqueta}</a>` : marca;
     }).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/`([^`]+)`/g, "<code>$1</code>"))
     .join("");
@@ -505,6 +558,14 @@ const C = { items: [], actual: null, ocupada: false, vacio: null };
 async function iniciarChat() {
   const input = $("#chatIn");
   C.vacio = $("#chatEmpty");
+  cabeceraChat();
+  $$("[data-asistente-contacto]", C.vacio).forEach((boton) => {
+    boton.onclick = async () => {
+      const modo = boton.dataset.asistenteContacto;
+      const persona = await elegirContacto(modo);
+      if (persona) await ejecutarOrdenContacto({modo, personas:[persona]});
+    };
+  });
   $("#assistantForm").onsubmit = (e) => { e.preventDefault(); enviarChat(); };
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); enviarChat(); }
@@ -514,12 +575,13 @@ async function iniciarChat() {
     input.style.height = Math.min(input.scrollHeight, 140) + "px";
   });
   C.destacadas = S.cfg.preguntas_frecuentes || $$("#chips .chip").map(boton => boton.textContent);
-  $("#chips").onclick = (e) => {
-    const boton = e.target.closest(".chip");
+  const usarPregunta = boton => {
     if (!boton || C.ocupada) return;
     input.value = boton.textContent;
     enviarChat();
   };
+  $("#chips").onclick = evento => usarPregunta(evento.target.closest(".chip"));
+  if (S.yo.administrador) prepararGuiaAdmin(usarPregunta);
   pintarPreguntas(C.destacadas);
   $("#chatClear").onclick = () => abrirConversacion(null);
   $("#chatSearch").oninput = pintarHistorial;
@@ -554,9 +616,33 @@ async function iniciarChat() {
   pintarHistorial();
 }
 
+function prepararGuiaAdmin(usarPregunta) {
+  const dialog = $("#chatGuideDialog");
+  const grupos = S.cfg.guia_administracion?.length ? S.cfg.guia_administracion
+    : [{titulo:"Procedimientos", preguntas:C.destacadas}];
+  C.iniciales = grupos.map(grupo => grupo.preguntas[0]).filter(Boolean).slice(0, 3);
+  $("#chatGuideGroups").innerHTML = grupos.map(grupo => `
+    <details class="admin-guide-group">
+      <summary>${esc(grupo.titulo)}<span>${grupo.preguntas.length}</span></summary>
+      <ul>${grupo.preguntas.map(pregunta => `<li><button type="button" data-guide-question>${esc(pregunta)}</button></li>`).join("")}</ul>
+    </details>`).join("");
+  $("#chatGuideOpen").onclick = () => dialog.showModal();
+  dialog.onclick = evento => {
+    const pregunta = evento.target.closest("[data-guide-question]");
+    if (pregunta && !C.ocupada) {
+      dialog.close();
+      usarPregunta(pregunta);
+    } else if (evento.target.closest(".admin-guide-links a")) {
+      dialog.close();
+    }
+  };
+}
+
 function pintarPreguntas(preguntas = [], relacionadas = false) {
   const lista = $("#chips");
-  const encabezado = S.yo.administrador ? "Preguntas frecuentes de administración" : "Preguntas frecuentes";
+  if (S.yo.administrador && preguntas.length) preguntas = relacionadas ? preguntas.slice(0, 2) : C.iniciales;
+  const encabezado = S.yo.administrador ? "Sugerencias" : "Preguntas frecuentes";
+  $("#chatSuggestions").classList.toggle("hidden", !preguntas.length);
   $("#chatFaqTitle").textContent = relacionadas ? "Preguntas relacionadas" : encabezado;
   $("#chatFaqTitle").classList.toggle("hidden", !preguntas.length);
   lista.classList.toggle("hidden", !preguntas.length);
@@ -580,7 +666,7 @@ function aplicarPolitica(politica) {
     !ia_local && "IA local deshabilitada por el administrador.",
     !ia_externa && "IA externa deshabilitada por el administrador.",
   ].filter(Boolean).join(" ");
-  $("#genBtn").disabled = !ia_local;
+  $("#genBtn").disabled = !ia_local || Boolean(A.procesando);
   actualizarModoChat();
 }
 
@@ -588,7 +674,9 @@ function actualizarModoChat() {
   const externos = S.cfg.proveedores_externos || [];
   $("#chatModeNotice").textContent = $("#chatExternal").checked
     ? `Para preguntas fuera de la guía, solo se envía el mensaje actual a ${externos.join(", ")}. La selección vale para un envío.`
-    : "Las preguntas frecuentes se responden desde la guía.";
+    : S.cfg.ollama_disponible
+      ? "Las preguntas frecuentes se responden desde la guía."
+      : "Modo ligero. Las preguntas del portal se responden desde la guía.";
 }
 
 function historialAbierto(abierto) {
@@ -631,7 +719,8 @@ function pintarHistorial() {
 
 function cabeceraChat() {
   $("#chatTitle").textContent = C.actual?.titulo || "Nueva conversación";
-  $("#chatProvider").textContent = C.actual?.proveedor || "Guía de OpenPulse e IA local";
+  $("#chatProvider").textContent = C.actual?.proveedor
+    || (S.yo.administrador ? "Guía de administración e IA local" : "Guía de OpenPulse e IA local");
   $("#chatActions").hidden = !C.actual || !S.yo.requiere_login;
   $("#chatPin").setAttribute("aria-pressed", String(Boolean(C.actual?.fijada)));
   $("#chatPin").setAttribute("aria-label", C.actual?.fijada ? "Desfijar conversación" : "Fijar conversación");
@@ -644,7 +733,9 @@ function abrirConversacion(item) {
   mensajes.replaceChildren();
   if (item?.mensajes.length) item.mensajes.forEach((m) => burbuja(m.role, m.content));
   else mensajes.append(C.vacio);
-  if (item?.mensajes.length) pintarPreguntas(item.relacionadas, true);
+  const relacionadas = item?.relacionadas || [];
+  const visibles = S.yo.administrador ? relacionadas.filter(pregunta => C.destacadas.includes(pregunta)) : relacionadas;
+  if (item?.mensajes.length && visibles.length) pintarPreguntas(visibles, true);
   else pintarPreguntas(C.destacadas);
   estadoChat("");
   cabeceraChat();
@@ -701,6 +792,13 @@ async function enviarChat() {
   const texto = input.value.trim();
   if (C.ocupada || !texto) return;
   if (texto.length > 4000) { estadoChat("El mensaje admite hasta 4000 caracteres."); return; }
+  const orden = S.yo.administrador ? null : leerOrdenContacto(texto, contactosDisponibles);
+  if (orden) {
+    bloquearChat(true);
+    try { await ejecutarOrdenContacto(orden); }
+    finally { bloquearChat(false); }
+    return;
+  }
   const actual = C.actual || { id: idChat(), titulo: texto.slice(0, 75), fijada: false, mensajes: [], proveedor: "" };
   const mensajes = [...actual.mensajes, { role: "user", content: texto }].slice(-16);
   const modo = $("#chatExternal").checked ? "externo" : "local";
@@ -797,6 +895,7 @@ function elegirArchivo(f) {
   }
   $("#genErr").classList.add("hidden");
   A.archivo = f;
+  $("#actaTareaCampo").classList.remove("hidden");
   if (A.url) URL.revokeObjectURL(A.url);
   A.url = URL.createObjectURL(f);
   $("#dropName").innerHTML = `${icon("check")} <b>${esc(f.name)}</b> · ${(f.size / 1048576).toFixed(1)} MB`;
@@ -811,6 +910,9 @@ function iniciarActas() {
   drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); elegirArchivo(e.dataTransfer.files[0]); };
   $("#recBtn").onclick = alternarGrabacion;
   $("#genBtn").onclick = generarActa;
+  $("#actaLimite").textContent = `Hasta ${S.cfg.max_audio_min} minutos y ${S.cfg.max_audio_mb} MB por archivo.`;
+  $("#dlFuente").onclick = () => descargarTexto(S.acta.transcripcion,
+    S.acta.tarea === "translate" ? "Traduccion_EN.txt" : "Transcripcion.txt", "text/plain");
   $("#acAdd").onclick = () => { leerRevision(); S.acta.acta.acuerdos.push({ accion: "", responsable: "", fecha: "No mencionado", cita: "", respaldo: 0, verificado: false }); pintarAcuerdos(); };
   $("#revOk").onchange = () => { $("#pubOk").disabled = !$("#revOk").checked; };
   $("#pubOk").onclick = () => publicar("aprobada");
@@ -856,16 +958,21 @@ async function alternarGrabacion() {
 }
 
 async function generarActa() {
+  if (A.procesando) return;
   const texto = $("#actaTexto").value.trim();
   if (!A.archivo && !texto) { mostrarError("#genErr", "Sube o graba un audio, o pega el texto de la reunión."); return; }
   $("#genErr").classList.add("hidden");
   const fd = new FormData();
+  const tarea = A.archivo ? $("#actaTarea").value : "transcribe";
   if (A.archivo) fd.append("audio", A.archivo, A.archivo.name); else fd.append("texto", texto);
+  fd.append("tarea", tarea);
+  const fase = tarea === "translate" ? "Traduciendo a inglés con Whisper"
+    : A.archivo ? "Procesando el audio" : "Preparando la fuente";
+  A.procesando = true;
   $("#genBtn").disabled = true;
   const t0 = Date.now();
   const tick = setInterval(() => {
     const s = Math.round((Date.now() - t0) / 1000);
-    const fase = A.archivo && s < 15 ? "Transcribiendo con Whisper" : `Redactando el borrador con ${S.cfg.modelo}`;
     $("#genInfo").innerHTML = `<span class="rec"><span class="spinner"></span>${fase}… ${s} s</span>`;
   }, 500);
   try {
@@ -876,7 +983,8 @@ async function generarActa() {
     mostrarError("#genErr", e.message);
   } finally {
     clearInterval(tick);
-    $("#genBtn").disabled = false;
+    A.procesando = false;
+    $("#genBtn").disabled = S.cfg.politica?.ia_local === false;
     $("#genInfo").textContent = "";
   }
 }
@@ -884,17 +992,32 @@ async function generarActa() {
 function mostrarError(sel, msg) { const e = $(sel); e.textContent = msg; e.classList.remove("hidden"); }
 
 function mostrarRevision() {
-  const { acta, metricas, segmentos } = S.acta;
+  const { acta, metricas, segmentos, tarea, idioma_original } = S.acta;
+  const traduccion = tarea === "translate";
+  $("#actaFuenteTitulo").textContent = traduccion ? "Traducción al inglés" : "Fuente de la reunión";
+  $("#trans").lang = S.acta.idioma_salida || "es";
+  const nota = $("#actaModoNota");
+  nota.textContent = traduccion
+    ? "La traducción es una referencia. Escucha el audio original para confirmar nombres, cifras y citas antes de publicar."
+    : "La fuente está lista. Completa el resumen y agrega los acuerdos que confirmes al revisarla.";
+  nota.classList.toggle("hidden", Boolean(metricas.llm_modelo));
   pasos(2);
   $("#actaIn").classList.add("hidden");
   $("#actaRev").classList.remove("hidden");
   $("#pubMsg").classList.add("hidden");
   $("#revOk").checked = false; $("#pubOk").disabled = true;
   const ok = acta.acuerdos.filter((a) => a.verificado).length;
-  $("#metrics").innerHTML = [
-    ["Whisper", metricas.whisper_modelo], ["Audio", `${metricas.duracion_audio_s} s`], ["Transcripción", `${metricas.stt_s} s`],
-    ["LLM", metricas.llm_modelo], ["Redacción", `${metricas.llm_s} s`], ["Acuerdos con respaldo", `${ok}/${acta.acuerdos.length}`],
-  ].map(([k, v]) => `<span class="metric">${esc(k)}: <b>${esc(v)}</b></span>`).join("");
+  const medidas = [];
+  if (idioma_original) {
+    const idiomas = new Intl.DisplayNames(["es"], {type: "language"});
+    medidas.push(["Whisper", metricas.whisper_modelo], ["Idioma original", idiomas.of(idioma_original)],
+      ["Audio", `${metricas.duracion_audio_s} s`], [traduccion ? "Traducción" : "Transcripción", `${metricas.stt_s} s`]);
+  }
+  if (metricas.llm_modelo) {
+    medidas.push(["Redacción", `${metricas.llm_modelo} · ${metricas.llm_s} s`],
+      ["Acuerdos con respaldo", `${ok}/${acta.acuerdos.length}`]);
+  }
+  $("#metrics").innerHTML = medidas.map(([k, v]) => `<span class="metric">${esc(k)}: <b>${esc(v)}</b></span>`).join("");
   $("#revResumen").value = acta.resumen || "";
   $("#revTemas").value = (acta.temas || []).join("; ");
   pintarAcuerdos();
@@ -921,9 +1044,11 @@ function pintarAcuerdos() {
         <div><label class="f">Responsable</label><textarea class="in" data-k="responsable" rows="1">${esc(a.responsable)}</textarea></div>
         <div><label class="f">Fecha</label><textarea class="in" data-k="fecha" rows="1">${esc(a.fecha)}</textarea></div>
       </div>
-      <div class="cita">Cita de la fuente: “${esc(a.cita)}”</div>
+      <label class="f">Cita de la fuente
+        <textarea class="in" data-k="cita" rows="1" maxlength="1500">${esc(a.cita)}</textarea>
+      </label>
     </div>`).join("");
-  $("#acBody").innerHTML = html || `<p class="crumbs">No se identificaron acuerdos explícitos.</p>`;
+  $("#acBody").innerHTML = html || `<p class="crumbs">${S.acta.metricas.llm_modelo ? "No se identificaron acuerdos explícitos." : "Agrega los acuerdos que verifiques en la fuente."}</p>`;
   $$("#acBody textarea").forEach((t) => { ajustarAlto(t); t.addEventListener("input", () => ajustarAlto(t)); });
   $$("#acBody [data-del]").forEach((b) => { b.onclick = () => { leerRevision(); S.acta.acta.acuerdos.splice(+b.dataset.del, 1); pintarAcuerdos(); }; });
   $$("#acBody [data-buscar]").forEach((b) => { b.onclick = () => resaltarCita(S.acta.acta.acuerdos[+b.dataset.buscar].cita); });
@@ -994,19 +1119,31 @@ async function publicar(modo) {
 
 function descargarMd() {
   const a = leerRevision();
-  const l = [`# Acta — ${S.acta.titulo}`, "", `> Generada con IA local (${S.cfg.modelo} + Whisper). ${$("#revOk").checked ? "Revisada por " + S.yo.usuario.nombre : "BORRADOR pendiente de revisión humana"}.`, "",
+  const metodo = S.acta.metricas.llm_modelo
+    ? `Borrador redactado con ${S.acta.metricas.llm_modelo}.`
+    : "Acta preparada en una plantilla editable.";
+  const l = [`# Acta — ${S.acta.titulo}`, "", `> ${metodo} ${$("#revOk").checked ? "Revisada por " + S.yo.usuario.nombre : "BORRADOR pendiente de revisión humana"}.`, "",
     "## Resumen", "", a.resumen, "", "## Temas", "", ...a.temas.map((t) => `- ${t}`), "", "## Acuerdos", "",
     "| # | Acción | Responsable | Fecha | Cita |", "|---|---|---|---|---|",
     ...a.acuerdos.map((x, i) => `| ${i + 1} | ${x.accion} | ${x.responsable} | ${x.fecha} | "${(x.cita || "").replace(/\|/g, "/")}" |`), "",
-    "## Transcripción", "", ...S.acta.segmentos.map((s) => `- [${s.start}] ${s.text}`)];
-  const url = URL.createObjectURL(new Blob([l.join("\n")], { type: "text/markdown" }));
-  const enlace = Object.assign(document.createElement("a"), { href: url, download: `Acta_${S.acta.titulo.replace(/[^\w-]+/g, "_")}.md` });
+    S.acta.tarea === "translate" ? "## Traducción al inglés" : "## Fuente", "",
+    ...S.acta.segmentos.map((s) => `- [${s.start}] ${s.text}`)];
+  descargarTexto(l.join("\n"), `Acta_${S.acta.titulo.replace(/[^\w-]+/g, "_")}.md`, "text/markdown");
+}
+
+function descargarTexto(texto, nombre, tipo) {
+  const url = URL.createObjectURL(new Blob([texto], { type: `${tipo};charset=utf-8` }));
+  const enlace = Object.assign(document.createElement("a"), { href: url, download: nombre });
   enlace.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function reiniciarActa() {
   S.acta = null; A.archivo = null;
+  if (A.url) URL.revokeObjectURL(A.url);
+  A.url = null;
+  $("#actaTarea").value = "transcribe";
+  $("#actaTareaCampo").classList.add("hidden");
   $("#dropName").textContent = ""; $("#actaTexto").value = ""; $("#fileIn").value = "";
   $("#actaRev").classList.add("hidden"); $("#actaIn").classList.remove("hidden");
   pasos(1);
@@ -1161,7 +1298,7 @@ async function cargarReunionesHoy() {
 }
 
 function anunciarPresencia() {
-  if (!S.yo?.csrf || document.hidden) return Promise.resolve();
+  if (!S.yo?.csrf || S.yo.administrador || document.hidden) return Promise.resolve();
   return api("/api/presencia/latido", {
     method:"POST", headers:{"Content-Type":"application/json", "X-CSRF-Token":S.yo.csrf},
     body: JSON.stringify({llamada: Boolean(T.t0)}),
@@ -1194,13 +1331,13 @@ async function cargarPresencia() {
   $("#presencia").innerHTML = S.cfg.equipo.map((p, i) => {
     const e = S.presencia[p.nc] || {};
     const [txt, color, origen] = estadoPresencia(p.nc);
-    const [bg, fg] = PALETA[i % PALETA.length];
+    const tono = PALETA[i % PALETA.length];
     const msg = [e.icono, e.mensaje].filter(Boolean).join(" ");
     const yo = p.ext === mia;
     return `<div class="row">
-      <div class="av" style="background:${bg};color:${fg};position:relative">${esc(iniciales(p.nombre))}<span class="pres-dot" style="background:${color}"></span></div>
+      <div class="av pastel ${tono}">${esc(iniciales(p.nombre))}<span class="pres-dot" style="background:${color}"></span></div>
       <div class="who"><b>${esc(p.nombre)}${yo ? '<span class="me">TÚ</span>' : ""}</b><span style="color:${color};font-weight:600">${esc(txt)}</span>${origen ? `<span> · ${esc(origen)}</span>` : ""}${msg ? `<span> · ${esc(msg)}</span>` : ""}</div>
-      ${yo ? "" : `<button class="btn sm" type="button" data-chat-con="${esc(p.nc)}">${icon("msg")}Chat</button>
+      ${yo || S.yo.administrador ? "" : `<button class="btn sm" type="button" data-chat-con="${esc(p.nc)}">${icon("msg")}Chat</button>
       <button class="btn sm" data-llamar="${esc(p.ext)}">${icon("phone")}Llamar</button>`}
     </div>`;
   }).join("");
@@ -1214,6 +1351,12 @@ const T = { ua: null, cfg: null, sesion: null, registrado: false, quien: "", t0:
   tono: null, llamada: null, muestras: new Map() };
 
 function estadoTel(tipo, texto) {
+  if (S.yo.administrador) {
+    $("#emergenciaTelefono").textContent = tipo === "ok"
+      ? "Teléfono de recepción conectado."
+      : `Teléfono de recepción · ${texto}`;
+    return;
+  }
   const p = $("#telEstado");
   p.className = `pill ${tipo}`;
   p.textContent = texto;
@@ -1250,6 +1393,7 @@ async function iniciarTelefono() {
 }
 
 function nombreDe(ext) {
+  if (ext === S.cfg.extension_administracion) return "Administración OpenPulse";
   const interno = { "600": "Prueba de eco", "610": "Grupo OpenPulse", "620": "Buzón de voz" }[ext];
   if (interno) return interno;
   const p = S.cfg.equipo.find((x) => x.ext === ext);
@@ -1262,10 +1406,24 @@ const opcionesMedia = () => ({
   rtcOfferConstraints: { offerToReceiveAudio: true, offerToReceiveVideo: false },
 });
 
-function marcar(ext) {
+async function marcar(ext) {
+  if (S.yo.administrador) return;
+  if (ext === S.cfg.extension_administracion) {
+    try {
+      const estado = await api("/api/emergencias");
+      if (estado.privacidad) {
+        aviso({titulo:"Canal de emergencias cerrado", texto:"Administración tiene activado el modo de privacidad."});
+        return;
+      }
+    } catch (error) {
+      aviso({titulo:"No se pudo comprobar el canal", texto:error.message});
+      return;
+    }
+  }
   if (T.sesion) return;
   if (!T.registrado) { avisoSinTelefono(ext); return; }
   T.quien = nombreDe(ext);
+  T.haciaEmergencia = ext === S.cfg.extension_administracion;
   try {
     T.ua.call(`sip:${ext}@${T.cfg.dominio}`, opcionesMedia());
   } catch (e) {
@@ -1292,6 +1450,7 @@ function nuevaSesion(s) {
   T.grabando = false; T.grabo = false;
   const entrante = s.direction === "incoming";
   if (entrante) {
+    T.haciaEmergencia = false;
     const id = s.remote_identity;
     T.quien = id.display_name || nombreDe(id.uri.user);
   }
@@ -1326,28 +1485,42 @@ function fin(msg) {
   anunciarPresencia();
   T.sesion = null;
   clearInterval(T.timer);
-  if (llamada && S.yo?.usuario?.sub) {
+  if (llamada && S.yo?.usuario?.sub && !S.yo.administrador) {
     const duracion = inicio ? Math.min(86400, Math.max(0, Math.floor((Date.now() - inicio) / 1000))) : 0;
     const resultado = inicio ? "contestada" : llamada.direccion === "entrante" ? "perdida" : "sin_conexion";
     api("/api/llamadas", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...llamada, duracion, resultado }) }).then(cargarLlamadas).catch(() => {});
+      body: JSON.stringify({ ...llamada, duracion, resultado }) }).then(() => { cargarLlamadas(1); cargarNotificaciones(); }).catch(() => {});
   }
   barra("fin", msg);
   setTimeout(() => { if (!T.sesion) $("#callBar").classList.add("hidden"); }, 3000);
   if (T.grabo) { T.grabo = false; T.grabando = false; setTimeout(avisarGrabacion, 2500); }
 }
 
-async function cargarLlamadas() {
+let paginaLlamadas = 1;
+let consultaLlamadas = 0;
+async function cargarLlamadas(pagina = paginaLlamadas) {
+  const consulta = ++consultaLlamadas;
   const lista = $("#callHistory");
   try {
-    const datos = await api("/api/llamadas");
+    const datos = await api(`/api/llamadas?pagina=${pagina}`);
+    if (consulta !== consultaLlamadas) return;
+    paginaLlamadas = datos.pagina;
+    $("#callPrev").disabled = paginaLlamadas <= 1;
+    $("#callNext").disabled = paginaLlamadas >= datos.paginas;
+    $("#callPage").textContent = datos.total ? `Página ${datos.pagina} de ${datos.paginas} · ${datos.total} llamadas` : "Sin llamadas";
     const nombres = { contestada: ["Contestada", "ok"], perdida: ["Perdida en el portal", "caido"], sin_conexion: ["Sin conexión", "wait"] };
-    lista.innerHTML = datos.map((item) => {
+    lista.innerHTML = datos.llamadas.map((item) => {
       const [estado, clase] = nombres[item.resultado];
       return `<li><div><b>${esc(item.contacto)}</b><span>${item.direccion === "entrante" ? "Entrante" : "Saliente"} · ${esc(new Date(item.fecha).toLocaleString("es-PE"))}</span></div>
         <span>${item.duracion ? `${item.duracion} s` : "—"}</span><span class="pill ${clase}">${estado}</span></li>`;
     }).join("") || '<li>No hay llamadas registradas en el portal.</li>';
-  } catch (_) { lista.textContent = "No se pudo leer el historial."; }
+  } catch (_) {
+    if (consulta === consultaLlamadas) {
+      const error = document.createElement("li");
+      error.textContent = "No se pudo leer el historial.";
+      lista.replaceChildren(error);
+    }
+  }
 }
 
 async function actualizarCalidad(sesion) {
@@ -1380,7 +1553,8 @@ function barra(estado, msg = "") {
   if (estado === "entrante") {
     botones = `<button class="btn mint" id="cbContestar">${icon("phone")}Contestar</button><button class="btn danger" id="cbColgar">Rechazar</button>`;
   } else if (estado === "en_llamada") {
-    botones = `<button class="btn ghost-dark" id="cbMute">${icon("mic")}<span>Silenciar</span></button><button class="btn ghost-dark${T.grabando ? " grabando" : ""}" id="cbGrabar" title="Graba la llamada (*3) para generar el acta con la IA">${icon(T.grabando ? "stop" : "spark")}<span>${T.grabando ? "Detener" : "Grabar"}</span></button><button class="btn ghost-dark" id="cbDtmf" aria-expanded="false" aria-controls="cbTonos">Teclado</button><button class="btn danger" id="cbColgar">${icon("phone")}Colgar</button>`;
+    const grabable = !S.yo.administrador && !T.haciaEmergencia;
+    botones = `<button class="btn ghost-dark" id="cbMute">${icon("mic")}<span>Silenciar</span></button>${grabable ? `<button class="btn ghost-dark${T.grabando ? " grabando" : ""}" id="cbGrabar" title="Graba la llamada (*3) para generar el acta con la IA">${icon(T.grabando ? "stop" : "spark")}<span>${T.grabando ? "Detener" : "Grabar"}</span></button><button class="btn ghost-dark" id="cbDtmf" aria-expanded="false" aria-controls="cbTonos">Teclado</button>` : ""}<button class="btn danger" id="cbColgar">${icon("phone")}Colgar</button>`;
   } else if (estado !== "fin") {
     botones = `<button class="btn danger" id="cbColgar">${icon("phone")}Colgar</button>`;
   }
@@ -1404,7 +1578,7 @@ function barra(estado, msg = "") {
   if (estado === "en_llamada") {
     const sesion = T.sesion;
     const dtmf = $("#cbDtmf"), tonos = $("#cbTonos");
-    dtmf.onclick = () => { tonos.hidden = !tonos.hidden; dtmf.setAttribute("aria-expanded", String(!tonos.hidden)); };
+    if (dtmf) dtmf.onclick = () => { tonos.hidden = !tonos.hidden; dtmf.setAttribute("aria-expanded", String(!tonos.hidden)); };
     $$("[data-tono]", tonos).forEach((tecla) => { tecla.onclick = () => {
       try {
         const disponible = sesion.connection?.getSenders().some(sender => sender.track?.kind === "audio" && sender.dtmf?.canInsertDTMF);
@@ -1413,7 +1587,8 @@ function barra(estado, msg = "") {
         $("#cbDtmfEstado").textContent = "Tono enviado";
       } catch (_) { $("#cbDtmfEstado").textContent = "No se pudo enviar el tono. Comprueba que la llamada esté conectada."; }
     }; });
-    $("#cbGrabar").onclick = () => {
+    const grabar = $("#cbGrabar");
+    if (grabar) grabar.onclick = () => {
       try {
         const disponible = sesion.connection?.getSenders().some(sender => sender.track?.kind === "audio" && sender.dtmf?.canInsertDTMF);
         if (!disponible) throw new Error("DTMF no negociado");
@@ -1456,14 +1631,12 @@ const CH = { salas: [], activa: null, ultimo: 0, gen: 0, ids: new Set(), previos
   llamadas: new Map(), ignoradas: new Set(), timbre: null };
 
 const miUid = () => S.yo?.usuario?.usuario || "";
-const personaDe = (uid) => S.cfg.equipo.find((p) => p.nc === uid);
+const personaDe = (uid) => (S.cfg.contactos_chat || S.cfg.equipo).find((p) => p.nc === uid);
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 const enChat = () => location.hash === "#chat-video" && !document.hidden;
 
 function iniciarChatNativo() {
-  const sel = $("#chatNuevo");
-  S.cfg.equipo.filter((p) => p.nc !== miUid()).forEach((p) => sel.add(new Option(p.nombre, p.nc)));
-  sel.onchange = async () => { const uid = sel.value; sel.value = ""; if (uid) await chatCon(uid); };
+  iniciarSelectorContacto();
   $("#chatForm").onsubmit = (e) => { e.preventDefault(); enviarMensaje(); };
   $("#chatTexto").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviarMensaje(); }
@@ -1510,9 +1683,9 @@ function pintarContador(n) {
 }
 
 function avatarSala(s, i) {
-  const [bg, fg] = PALETA[i % PALETA.length];
-  if (s.tipo === 1) return `<div class="av" style="background:${bg};color:${fg}">${esc(iniciales(s.nombre))}</div>`;
-  return `<div class="av" style="background:${bg};color:${fg}">${icon(s.tipo === 3 ? "video" : "users")}</div>`;
+  const tono = PALETA[i % PALETA.length];
+  if (s.tipo === 1) return `<div class="av pastel ${tono}">${esc(iniciales(s.nombre))}</div>`;
+  return `<div class="av pastel ${tono}">${icon(s.tipo === 3 ? "video" : "users")}</div>`;
 }
 
 function pintarSalas() {
@@ -1537,7 +1710,7 @@ function pintarCabecera() {
   const sub = p ? `<span data-pres-txt="${esc(p.nc)}" style="color:${color}">${esc(txt)}</span>` : `<span>${s.tipo === 3 ? "Sala pública" : "Grupo"}</span>`;
   $("#chatCab").innerHTML = `<button class="btn sm chat-volver" type="button" data-chat-volver title="Volver a las conversaciones" aria-label="Volver a las conversaciones">${icon("chev")}</button>
     <div class="who"><b>${esc(s.nombre)}</b>${sub}</div><div class="sp"></div>
-    ${p ? `<button class="btn sm" type="button" data-llamar="${esc(p.ext)}" title="Llamar a ${esc(p.nombre)} (${esc(p.ext)})">${icon("phone")}Llamar</button>` : ""}
+    ${p?.ext ? `<button class="btn sm" type="button" data-llamar="${esc(p.ext)}" title="Llamar a ${esc(p.nombre)} (${esc(p.ext)})">${icon("phone")}Llamar</button>` : ""}
     <button class="btn sm" type="button" data-resumir-sala="${esc(s.token)}" title="La IA local redacta un resumen con acuerdos a partir del chat">${icon("spark")}Resumir con IA</button>
     <button class="btn sm mint" type="button" data-video-sala="${esc(s.token)}" title="${s.en_llamada ? "Unirme a la videollamada" : "Iniciar videollamada"}">${icon("video")}${s.en_llamada ? "Unirme a la videollamada" : "Videollamada"}</button>`;
 }
@@ -1547,9 +1720,12 @@ async function chatCon(uid) {
     const r = await api("/api/talk/directo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ usuario: uid }) });
     if (location.hash !== "#chat-video") location.hash = "#chat-video";
     await cargarSalas();
+    if (!r.sala.token) throw new Error("Talk no devolvió una conversación.");
     abrirSala(r.sala.token);
+    return true;
   } catch (e) {
     aviso({ titulo: "No se pudo abrir el chat", texto: e.message, icono: "alert" });
+    return false;
   }
 }
 
@@ -1676,7 +1852,7 @@ function unirseVideo(token) {
   abrirTalkAqui(`${S.cfg.enlaces.nextcloud_https}/call/${token}`, `Videollamada · ${s ? s.nombre : "Talk"}`);
 }
 
-/* IA: resumen del chat y grabación de la reunión -> flujo de actas (Whisper + Ollama, todo local) */
+/* Preparación de actas desde chat o desde una grabación de Talk. */
 function llevarAActa(titulo, { texto = "", archivo = null, irAhora = true } = {}) {
   reiniciarActa();
   $("#actaTitulo").value = titulo;
@@ -1715,7 +1891,7 @@ async function alternarGrabacionReunion() {
     return;
   }
   const ok = await dialogo({ titulo: "Grabar la reunión",
-    texto: "Se grabará el audio de esta pestaña (los demás participantes) y tu micrófono. En la ventana que aparece elige «Esta pestaña» y activa «Compartir audio de la pestaña». Se avisará en el chat de la sala que la reunión se está grabando; al detener, la IA local redacta el acta y tú la revisas antes de publicarla.",
+    texto: "Se grabará el audio de esta pestaña (los demás participantes) y tu micrófono. En la ventana que aparece elige «Esta pestaña» y activa «Compartir audio de la pestaña». Se avisará en el chat de la sala que la reunión se está grabando; al detener, se prepara la fuente para que completes o revises el acta antes de publicarla.",
     aceptar: "Empezar" });
   if (!ok) return;
   let pantalla;
@@ -1766,7 +1942,7 @@ async function terminarGrabacionReunion() {
   // La reunión sigue: el acta se genera en segundo plano y se avisa cuando está lista para revisar
   const titulo = GR.titulo.replace(/^Videollamada · /, "Reunión · ") + ` · ${new Date().toLocaleDateString("es-PE")}`;
   $("#talkRecInfo").innerHTML = `<span class="rec"><span class="spinner"></span>Generando el acta… puedes seguir en la reunión</span>`;
-  aviso({ id: "acta-proceso", titulo: "Generando el acta con la IA", texto: "Whisper transcribe y Ollama redacta. Te aviso cuando esté lista.", icono: "spark" });
+  aviso({ id: "acta-proceso", titulo: "Preparando el acta", texto: "Whisper está procesando el audio de la reunión.", icono: "spark" });
   await llevarAActa(titulo, { archivo: new File([blob], nombre, { type: blob.type }), irAhora: false });
   $("#talkRecInfo").textContent = "";
   quitarAviso("acta-proceso");
@@ -1921,7 +2097,7 @@ function pintarDetalleServicios(datos) {
   const MIN = 95;
   const pos = (p) => Math.max(0, Math.min(100, (p - MIN) / (100 - MIN) * 100));
   const disp = Object.entries(datos.servicios?.disponibilidad || {}).sort(([a], [b]) => a.localeCompare(b));
-  $("#slaVentana").textContent = `Ventana medida: ${decimalEs.format(datos.ventana_horas ?? 0)} h (máx. 24 h) · meta ≥ 99,5 %`;
+  $("#slaVentana").textContent = `Últimas 24 h · cobertura mínima equivalente a ${decimalEs.format(datos.ventana_horas ?? 0)} h`;
   $("#slaDisp").innerHTML = disp.length ? `
     <div class="dot-axis"><span></span><span class="axis-scale"><i style="left:0">95 %</i><i style="left:${pos(99.5)}%">meta 99,5 % ┆</i></span><span></span></div>
     ${disp.map(([nombre, pct]) => `

@@ -1,6 +1,7 @@
 """Asistente con Ollama local y conectores OpenAI compatibles opcionales."""
 import json
 import os
+import re
 from dataclasses import dataclass, field
 from typing import Literal
 from urllib.parse import urlsplit
@@ -109,6 +110,15 @@ async def _fragmentos(cli, proveedor: Proveedor, mensajes: list[dict]):
                 yield texto
 
 
+_ORDEN_COMUNICACION = re.compile(
+    r"^(?:por favor[, ]+)?(?:llama(?:r)?(?:\s|$)|videollama(?:r)?(?:\s|$)|"
+    r"(?:escribe|escribir|manda|envía|envía|envia)\s|"
+    r"(?:abre|abrir|crea|crear|inicia|iniciar)\s+(?:(?:el|la|un|una)\s+)?"
+    r"(?:chat|llamada|videollamada|reunión)\b)", re.IGNORECASE,
+)
+_VISTAS_COMUNICACION = {"telefonia", "chat-video", "nube", "actas", "notificaciones"}
+
+
 async def responder(pool: tuple[Proveedor, ...], consulta: Consulta, *, administrador=False, local=True, externo=True):
     pregunta = seguridad_asistente.limpiar(consulta.mensajes[-1].content)
     motivo = seguridad_asistente.bloqueo(pregunta)
@@ -124,21 +134,39 @@ async def responder(pool: tuple[Proveedor, ...], consulta: Consulta, *, administ
         yield {"tipo": "fin"}
         return
 
-    temas = guia_asistente.TEMAS + guia_asistente.TEMAS_ADMIN if administrador else guia_asistente.TEMAS
+    temas = guia_asistente.TEMAS_ADMIN if administrador else guia_asistente.TEMAS
     preguntas = [seguridad_asistente.limpiar(turno.content) for turno in consulta.mensajes
                  if turno.role == "user" and not seguridad_asistente.bloqueo(turno.content)]
-    tema = (admin_tema if administrador else None) or tema_general
+    tema = admin_tema if administrador else tema_general
+    fuera_de_rol = ((tema_general and tema_general.vista in _VISTAS_COMUNICACION)
+                    or _ORDEN_COMUNICACION.match(pregunta.strip()))
+    if administrador and tema is None and fuera_de_rol:
+        yield {"tipo": "proveedor", "nombre": "Guía de administración", "externo": False}
+        yield {"tipo": "texto", "texto": (
+            "Esta cuenta se usa para gestionar OpenPulse. Para atender una incidencia urgente, "
+            "abre [Canal de emergencias](#emergencias). Ahí puedes contestar llamadas entrantes y "
+            "responder a los mensajes que te envíe el equipo."
+        )}
+        yield {"tipo": "fin"}
+        return
     relacionadas = guia_asistente.relacionadas(tema, preguntas, temas=temas)
     if tema:
-        yield {"tipo": "proveedor", "nombre": "Guía de OpenPulse", "externo": False}
+        nombre_guia = "Guía de administración" if administrador else "Guía de OpenPulse"
+        yield {"tipo": "proveedor", "nombre": nombre_guia, "externo": False}
         yield {"tipo": "texto", "texto": tema.respuesta()}
         if relacionadas:
             yield {"tipo": "relacionadas", "preguntas": relacionadas}
         yield {"tipo": "fin"}
         return
 
-    instrucciones = (
-        "Eres el asistente de OpenPulse, una plataforma de llamadas, reuniones, documentos y actas. "
+    rol = (
+        "Eres el asistente de administración de OpenPulse. Orienta sobre cuentas, invitaciones, "
+        "seguridad, auditoría, SLA, políticas de IA y el canal de emergencias. La cuenta administradora "
+        "puede atender llamadas de voz entrantes y responder a miembros en Emergencias. Sus funciones "
+        "no incluyen llamadas salientes, videollamadas ni conversaciones de Talk. "
+        if administrador else "Eres el asistente de OpenPulse, una plataforma de llamadas, reuniones, documentos y actas. "
+    )
+    instrucciones = rol + (
         "Responde en español, de forma breve y clara. Para explicar el portal, empieza por el menú lateral "
         "o el botón Abrir menú en el celular. Usa los nombres de secciones y controles de la guía si están "
         "disponibles. Da pasos dentro del portal. No inventes enlaces, aplicaciones, botones ni datos; "
@@ -160,7 +188,7 @@ async def responder(pool: tuple[Proveedor, ...], consulta: Consulta, *, administ
         for proveedor in candidatos:
             iniciado = False
             if proveedor.externo:
-                contexto_guia = guia_asistente.contexto([pregunta])
+                contexto_guia = "" if administrador else guia_asistente.contexto([pregunta])
             else:
                 contexto_guia = guia_asistente.contexto(preguntas, temas=temas)
             mensajes = [
@@ -187,6 +215,8 @@ async def responder(pool: tuple[Proveedor, ...], consulta: Consulta, *, administ
                  else "IA externa deshabilitada por el administrador.")
     elif not local and (not consulta.usa_externo or not externo):
         error = "IA local deshabilitada por el administrador. Las preguntas de la guía siguen disponibles."
+    elif local and not any(not proveedor.externo for proveedor in pool) and not consulta.usa_externo:
+        error = "El asistente local está en modo ligero. Puedes consultar la guía o elegir IA externa si está disponible."
     elif consulta.usa_externo:
         error = "Ningún proveedor de IA respondió. Inténtalo de nuevo."
     else:

@@ -17,10 +17,21 @@ Contable Andes & Asociados, con el **mismo inicio de sesión** (Keycloak OIDC + 
 | Chat y video | Accesos a Nextcloud Talk (chat, videollamadas WebRTC, presencia) y a la sala de actas |
 | Nube privada | Archivos de Nextcloud y edición compartida con Collabora Online |
 | Asistente IA | **Chat** con el LLM local y **Actas de reunión** con revisión humana obligatoria |
+| Emergencias | Chat de texto privado con Administración y llamadas de voz a la extensión 1099 |
 | Operación y SLA | Comprobación en vivo de 10 servicios, metas del SLA y accesos a Grafana, Uptime Kuma y Prometheus |
 
 Desde Nextcloud también se vuelve al portal con el botón **Portal OpenPulse** de la barra superior
 (app *External sites*), y Nextcloud lleva el nombre, color y logo de OpenPulse AI (app *Theming*).
+
+## Administración y canal de emergencias
+
+El administrador del portal supervisa el directorio, los servicios, las cuentas y la auditoría. Su asistente incluye guías y accesos de gestión. El nombre visible de la cuenta es **Administración OpenPulse**.
+
+- **Miembros.** Abre **Emergencias** para enviar un mensaje o llamar al **1099** por una incidencia urgente. El canal muestra la política de contacto y mantiene en privado la presencia de Administración.
+- **Administración.** Mantén el portal abierto para contestar llamadas. Abre **Emergencias** para responder a una conversación iniciada por un miembro. El canal admite voz y texto.
+- **Privacidad.** En **Emergencias**, activa **Modo de privacidad** y pulsa **Guardar privacidad** para suspender nuevos mensajes y llamadas al **1099**. Las conversaciones anteriores siguen disponibles y una llamada ya conectada puede terminar normalmente. Los miembros conservan las llamadas y los chats entre ellos.
+
+La política corresponde al rol de administración del portal. La cuenta técnica de la instalación de Nextcloud se gestiona de forma independiente.
 
 ## Flujo de actas: la IA genera → una persona revisa → se publica
 

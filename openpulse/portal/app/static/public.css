@@ -11,3 +11,13 @@
 @media(max-width:850px){.hero{grid-template-columns:1fr;gap:2.5rem;padding-block:3rem}.hero-copy{max-width:650px}.illustration{min-height:330px}.features{grid-template-columns:repeat(2,minmax(0,1fr))}.security-grid{gap:2rem}}
 @media(max-width:600px){.wrap{width:calc(100% - 2rem)}.head-row{height:65px;gap:.5rem}.head-row nav{display:none}.head-actions{gap:.5rem}.head-actions .action{padding-inline:.6rem;font-size:.84rem}.hero h1{font-size:clamp(2.4rem,11vw,3.5rem)}.hero{min-height:auto}.illustration{min-height:265px}.visual-node{font-size:.71rem;gap:.32rem;padding:.45rem}.visual-node svg{width:1rem;height:1rem}.visual-core{font-size:.88rem;padding:.65rem}.visual-core img{width:1.5rem}.security-grid,.features,.login-shell{grid-template-columns:1fr}.section{padding-bottom:3.2rem}.security{padding-block:2.8rem}.public-foot{align-items:flex-start;flex-direction:column;gap:.5rem}.login-main{padding-block:.8rem 1.4rem}.login-brand,.login-form{padding:1.4rem}.login-pulse{display:none}.login-brand h1{margin-bottom:.65rem}.login-brand p:not(.eyebrow){margin-bottom:0}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
+
+/* Controles de acceso con la misma jerarquía del portal. */
+:root { --public-button-end:#104f78;--public-button-edge:#124e74;--public-button-shadow:0 3px 11px #10355022; }
+:root[data-theme="dark"] { --public-button-end:#71d5db;--public-button-edge:#9debe5;--public-button-shadow:0 3px 13px #061d30a6; }
+.public-head { background:color-mix(in srgb,var(--card) 94%,transparent);backdrop-filter:blur(16px); }
+.action,.icon-button { border-radius:.73rem;transition:background .16s,border-color .16s,box-shadow .16s; }
+.action.primary { background:linear-gradient(140deg,var(--accent),var(--public-button-end));border-color:var(--public-button-edge);box-shadow:var(--public-button-shadow); }
+.action.secondary,.icon-button { background:color-mix(in srgb,var(--card) 86%,var(--bg)); }
+.action.secondary:hover,.icon-button:hover { border-color:color-mix(in srgb,var(--line) 60%,var(--accent)); }
+.action:hover { transform:none; }

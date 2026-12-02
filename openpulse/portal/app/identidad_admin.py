@@ -8,6 +8,7 @@ import httpx
 REALM = os.environ.get("KC_BACKCHANNEL_URL", "http://keycloak:8080/realms/openpulse").rstrip("/")
 API = REALM.rsplit("/realms/", 1)[0] + "/admin/realms/openpulse"
 CLIENT_ID = "portal-gestion"
+USUARIO = "admin"
 SECRET = os.environ.get("OPENPULSE_ADMIN_CLIENT_SECRET", "")
 ADMIN_SUB = os.environ.get("OPENPULSE_ADMIN_SUB", "")
 
@@ -35,20 +36,24 @@ async def get(http, ruta, **params):
     return respuesta.json()
 
 
-async def listar(buscar, pagina):
-    params = {"first": (pagina - 1) * 20, "max": 21, "briefRepresentation": "true"}
-    if buscar:
-        params["search"] = buscar
+async def listar():
+    cuentas = {}
+    lote = 100
     async with cliente() as http:
-        usuarios = await get(http, "/users", **params)
-    return {
-        "usuarios": [
-            {
-                "id": item["id"], "usuario": item["username"],
-                "nombre": " ".join(filter(None, [item.get("firstName"), item.get("lastName")])),
-                "habilitada": item["enabled"], "protegida": item["id"] == ADMIN_SUB,
-            }
-            for item in usuarios[:20] if not item["username"].startswith("service-account-")
-        ],
-        "siguiente": len(usuarios) > 20,
-    }
+        for inicio in range(0, 2**31 - 1, lote):
+            usuarios = await get(http, "/users", first=inicio, max=lote, briefRepresentation="false")
+            for item in usuarios:
+                if item["username"].startswith("service-account-") or item.get("serviceAccountClientId"):
+                    continue
+                cuentas[item["id"]] = {
+                    "id": item["id"], "usuario": item["username"],
+                    "nombre": " ".join(filter(None, [item.get("firstName"), item.get("lastName")])),
+                    "correo": item.get("email") or "",
+                    "habilitada": item["enabled"], "protegida": item["id"] == ADMIN_SUB,
+                    "correo_verificado": item.get("emailVerified") is True,
+                    "acciones": item.get("requiredActions") or [],
+                    "creacion": item.get("createdTimestamp") or 0,
+                }
+            if len(usuarios) < lote:
+                break
+    return list(cuentas.values())

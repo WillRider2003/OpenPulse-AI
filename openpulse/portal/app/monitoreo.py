@@ -21,14 +21,16 @@ MEDIDAS = {
     "bloqueos": "max(openpulse_security_banned_ips)",
     "descartes": "max(openpulse_security_sip_dropped_packets_total)",
     "marcado": "max(openpulse_voice_dscp_configured)",
-    # Peor servicio, para compararlo con la meta del SLA (disponibilidad >= 99,5 %, respuesta <= 1000 ms)
-    "disponibilidad": "100 * min(avg_over_time(openpulse_service_up[24h]))",
-    "latencia": "max(openpulse_service_latency_ms)",
+    "voz_activa": "max(openpulse_voice_calls_active)",
+    "exportador": 'min(up{job="openpulse-sla-exporter"})',
+    "disponibilidad": "100 * min(avg_over_time(openpulse_service_up[30d]))",
+    "latencia": "max(openpulse_service_latency_ms and on(servicio) (openpulse_service_up == 1))",
 }
 # Consultas instantaneas agrupadas por una etiqueta (detalle por servicio y de seguridad)
 POR_ETIQUETA = {
     "disponibilidad_servicio": ("100 * avg_over_time(openpulse_service_up[24h])", "servicio"),
     "muestras_servicio": ("count_over_time(openpulse_service_up[24h])", "servicio"),
+    "muestras_mes": ("count_over_time(openpulse_service_up[30d])", "servicio"),
     "fail2ban": ("openpulse_security_fail2ban", "dato"),
     "descartes_regla": ("openpulse_security_nft_dropped_packets", "regla"),
 }
@@ -85,14 +87,22 @@ async def leer():
             *[consultar(q, True) for q in SERIES.values()],
             *[consultar(q, False) for q in MEDIDAS.values()],
             *[por_etiqueta(q, e) for q, e in POR_ETIQUETA.values()],
-            por_etiqueta("openpulse_service_latency_ms", "servicio", serie=True),
+            por_etiqueta("openpulse_service_latency_ms and on(servicio) (openpulse_service_up == 1)", "servicio", serie=True),
         )
     n_series, n_medidas = len(SERIES), len(MEDIDAS)
     detalle = dict(zip(POR_ETIQUETA, grupos[n_series + n_medidas:-1]))
+    medidas = dict(zip(MEDIDAS, grupos[n_series:n_series + n_medidas]))
+    cobertura = min(100, 100 * min(detalle["muestras_mes"].values(), default=0) * SCRAPE_EXPORTADOR_S / (30 * 86400))
+    if cobertura < 99.5:
+        medidas["disponibilidad"] = None
+    if medidas["exportador"] != 1 or not medidas["voz_activa"]:
+        for clave in ("jitter", "perdida", "mos", "llamadas"):
+            medidas[clave] = None
     return {
         "series": dict(zip(SERIES, grupos)),
-        "medidas": dict(zip(MEDIDAS, grupos[n_series:n_series + n_medidas])),
+        "medidas": medidas,
+        "cobertura_30d_pct": round(cobertura, 2),
         "servicios": {"disponibilidad": detalle["disponibilidad_servicio"], "latencia": grupos[-1]},
-        "ventana_horas": round(max(detalle["muestras_servicio"].values(), default=0) * SCRAPE_EXPORTADOR_S / 3600, 1),
+        "ventana_horas": round(min(detalle["muestras_servicio"].values(), default=0) * SCRAPE_EXPORTADOR_S / 3600, 1),
         "seguridad": {"fail2ban": detalle["fail2ban"], "descartes": detalle["descartes_regla"]},
     }

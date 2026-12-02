@@ -106,6 +106,7 @@ def sala(s: dict) -> dict:
         "yo_en_llamada": bool(s.get("participantFlags")),
         "actividad": s.get("lastActivity") or 0,
         "ultimo": {"nombre": ultimo.get("actorDisplayName") or "", "texto": texto_mensaje(ultimo)[:140],
-                   "sistema": bool(ultimo.get("systemMessage"))} if ultimo else None,
+                   "sistema": bool(ultimo.get("systemMessage")), "id": ultimo.get("id"),
+                   "autor": ultimo.get("actorId"), "fecha": ultimo.get("timestamp") or 0} if ultimo else None,
         "llamada_desde": s.get("callStartTime") or 0,
     }

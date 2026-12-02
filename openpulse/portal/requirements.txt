@@ -4,3 +4,5 @@ uvicorn==0.34.0           # BSD-3-Clause
 httpx==0.28.1             # BSD-3-Clause
 python-multipart==0.0.20  # Apache-2.0
 itsdangerous==2.2.0       # BSD-3-Clause (cookies de sesion firmadas)
+Pillow==12.2.0           # MIT-CMU (normalización de imágenes de perfil)
+email-validator==2.2.0   # CC0 (validación sintáctica del correo)

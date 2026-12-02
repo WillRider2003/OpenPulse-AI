@@ -51,4 +51,56 @@ if [ -d /opt/openpulse/fail2ban ] && command -v fail2ban-client >/dev/null 2>&1;
     fail2ban-client -x start >/var/log/fail2ban-arranque.log 2>&1 || echo "[OpenPulse AI] Aviso: fail2ban no arranco (ver /var/log/fail2ban-arranque.log)"
 fi
 
+# Conserva el archivo SIP original montado en modo lectura.
+if [ -r /opt/openpulse/pjsip.base.conf ]; then
+    umask 077
+    python3 - <<'PYTHON'
+import base64
+import hmac
+import os
+from pathlib import Path
+
+base = Path("/opt/openpulse/pjsip.base.conf").read_text()
+destino = Path("/etc/asterisk/pjsip.conf")
+destino.write_text(base.rstrip() + "\n")
+secreto = os.environ.get("TURN_SECRET")
+if secreto:
+    ext = "1099"
+    firma = hmac.digest(secreto.encode(), f"sip-web:{ext}".encode(), "sha256")
+    clave = base64.b64encode(firma).decode()[:24].translate(str.maketrans("+/=", "xxx"))
+    with destino.open("a") as config:
+        config.write(f"""
+[w{ext}]
+type=endpoint
+context=emergencias-recepcion
+allow_transfer=no
+disallow=all
+allow=ulaw
+webrtc=yes
+dtls_auto_generate_cert=yes
+direct_media=no
+rtp_symmetric=yes
+force_rport=yes
+rewrite_contact=yes
+tos_audio=ef
+cos_audio=5
+auth=w{ext}
+aors=w{ext}
+callerid="Administración OpenPulse" <{ext}>
+[w{ext}]
+type=auth
+auth_type=userpass
+username=w{ext}
+password={clave}
+[w{ext}]
+type=aor
+max_contacts=1
+remove_existing=yes
+""")
+PYTHON
+    chown asterisk:asterisk /etc/asterisk/pjsip.conf
+    chmod 600 /etc/asterisk/pjsip.conf
+    umask 022
+fi
+
 exec asterisk -f -vvv

@@ -114,6 +114,12 @@ def activas():
         return db.execute("SELECT COUNT(*) FROM sesiones WHERE vence > ?", (int(time.time()),)).fetchone()[0]
 
 
+def activas_por_usuario():
+    with closing(_db()) as db:
+        return dict(db.execute("""SELECT json_extract(datos, '$.usuario.sub'), COUNT(*)
+            FROM sesiones WHERE vence > ? GROUP BY 1""", (int(time.time()),)))
+
+
 def latido(identificador, llamada):
     ahora = int(time.time())
     with closing(_db()) as db, db:
@@ -152,6 +158,20 @@ def guardar_tokens(identificador, respuesta):
             datos["id_token"] = respuesta["id_token"]
         db.execute("UPDATE sesiones SET datos = ? WHERE id = ?", (json.dumps(datos), identificador))
     return nuevos
+
+
+def actualizar_nombre(sub, nombre, apellido):
+    with closing(_db()) as db, db:
+        db.execute("""UPDATE sesiones SET datos = json_set(datos, '$.usuario.nombre', ?,
+            '$.usuario.nombres', ?, '$.usuario.apellidos', ?)
+            WHERE json_extract(datos, '$.usuario.sub') = ?""",
+            (f"{nombre} {apellido}", nombre, apellido, sub))
+
+
+def revocar_usuario(sub):
+    with closing(_db()) as db, db:
+        filas = db.execute("DELETE FROM sesiones WHERE json_extract(datos, '$.usuario.sub') = ?", (sub,))
+        return filas.rowcount
 
 
 def revocar(identificador):

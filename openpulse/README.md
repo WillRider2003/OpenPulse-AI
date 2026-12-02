@@ -40,8 +40,6 @@ Requiere Docker Desktop con Docker Compose 2.24 o posterior, Python 3.10 o poste
 cd OpenPulse-AI-main/openpulse
 python3 setup.py init-config --host 192.168.1.20 --project openpulse-congreso
 python3 setup.py bootstrap
-docker compose --profile ia up -d --build ollama whisper
-docker compose exec -T ollama ollama pull qwen2.5:1.5b
 ```
 
 ```powershell
@@ -49,11 +47,29 @@ docker compose exec -T ollama ollama pull qwen2.5:1.5b
 Set-Location .\OpenPulse-AI-main\openpulse
 py -3 .\setup.py init-config --host 192.168.1.20 --project openpulse-congreso
 py -3 .\setup.py bootstrap
-docker compose --profile ia up -d --build ollama whisper
-docker compose exec -T ollama ollama pull qwen2.5:1.5b
 ```
 
 Importa la CA pública generada en `caddy/caddy_root_ca.crt` solo en los equipos que administras y tras verificar su huella. Abre `https://IP:8445/` y entra con un usuario del realm `openpulse`. En una instalación nueva las cuentas de muestra referencian la clave inicial en `.env` y piden configurar TOTP al entrar. Las credenciales SIP de Linphone se generan en `asterisk/conf/generado/credenciales-sip.txt`. Trata ambos archivos como secretos.
+
+## Modo ligero para equipos con 8 GB
+
+Antes de ejecutar el arranque, añade o actualiza estas dos líneas del archivo `.env`:
+
+```dotenv
+COMPOSE_PROFILES=transcripcion
+OPENPULSE_OLLAMA_ENABLED=false
+```
+
+En una instalación existente, desde la carpeta del proyecto, ejecuta:
+
+```sh
+docker compose --profile ia stop ollama
+docker compose up -d --build portal whisper
+```
+
+Desde **Actas de reunión**, adjunta o graba un audio y elige **Transcribir en el idioma original** o **Traducir el audio a inglés**. Whisper procesa el archivo localmente y permite descargar el texto. Puedes completar el acta en la plantilla editable, revisarla contra el audio original y publicarla en Talk. Las preguntas frecuentes del asistente se siguen respondiendo desde la guía.
+
+Whisper usa el modelo multilingüe `base` en CPU con cuantización INT8, dos hilos, un límite de 1 GiB y una grabación a la vez. El límite predeterminado por archivo es de 20 minutos y 40 MB. El perfil ligero conserva el modelo de Ollama que ya se descargó. Si necesitas redacción automática local en un equipo con más memoria, cambia las variables a `COMPOSE_PROFILES=ia` y `OPENPULSE_OLLAMA_ENABLED=true`, ejecuta `docker compose up -d --build` y descarga el modelo configurado si aún no está en Ollama.
 
 ## Actualizar con las cuentas existentes
 

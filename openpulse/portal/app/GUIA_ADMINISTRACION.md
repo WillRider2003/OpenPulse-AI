@@ -36,6 +36,21 @@ OpenPulse usa esta guía para sugerir procedimientos a la cuenta administradora.
 2. Pulsa **Suspender** para bloquear la cuenta en Keycloak y retirar sus sesiones del portal. Revisa el nombre y confirma en la ventana.
 3. Para restablecer el acceso, pulsa **Reactivar** y confirma. La cuenta administradora está protegida en este panel.
 
+## Restablecer la verificación en dos pasos
+<!-- Vista: admin-usuarios -->
+
+### Preguntas frecuentes
+
+- ¿Cómo restablezco el 2FA de un usuario?
+- ¿Cómo reinicio el autenticador de una cuenta?
+- ¿Qué hago si un usuario perdió su autenticador?
+
+### Pasos
+
+1. Abre **Panel de administración → Usuarios** y busca la cuenta.
+2. Pulsa **Restablecer 2FA**, verifica el usuario en el diálogo y confirma. Se retiran sus autenticadores de códigos y se cierran sus sesiones de Keycloak y OpenPulse.
+3. En el siguiente inicio de sesión, el usuario entra con su contraseña y configura un autenticador nuevo. Puedes revisar el evento en **Auditoría → Usuarios**.
+
 ## Cambiar el tiempo máximo de sesión
 <!-- Vista: admin-configuracion -->
 
@@ -69,7 +84,7 @@ OpenPulse usa esta guía para sugerir procedimientos a la cuenta administradora.
 ### Pasos
 
 1. Abre **Panel de administración → Configuración**.
-2. Desmarca **IA externa** para bloquear Gemini. Desmarca **IA local** para detener el uso de Ollama en el asistente y la generación de actas.
+2. Desmarca **IA externa** para bloquear Gemini. Desmarca **IA local** para bloquear el procesamiento con Whisper y el uso de Ollama cuando esté habilitado.
 3. Pulsa **Guardar configuración**. El chat indica cuál está deshabilitada. Las respuestas de la guía siguen disponibles.
 
 ## Descargar el CSV de auditoría
@@ -105,3 +120,67 @@ OpenPulse usa esta guía para sugerir procedimientos a la cuenta administradora.
 1. Abre **Panel de administración → Auditoría** y elige el periodo.
 2. Filtra por **Acceso**, **Usuarios**, **Configuración**, **IA** o **Servicios**, según lo que quieras investigar.
 3. Pulsa **Filtrar** y revisa la hora UTC, el evento, el actor y el resultado. Si necesitas conservar la selección, pulsa **Descargar CSV**.
+
+## Invitar a una persona a OpenPulse
+<!-- Vista: admin-usuarios -->
+
+### Preguntas frecuentes
+
+- ¿Cómo agrego un usuario con su correo?
+- ¿Dónde se reenvía una invitación pendiente?
+
+### Pasos
+
+1. En **Panel de administración → Usuarios → Invitar usuario**, escribe nombres, apellidos y correo. El portal asigna un usuario del tipo nombre.apellido y Keycloak genera el enlace de activación.
+2. La persona abre el enlace, elige su contraseña y registra su autenticador. El enlace caduca a las 24 horas.
+3. Si aparece **Envío pendiente**, la cuenta ya existe. Configura SMTP en la consola de Keycloak, abre el realm **openpulse** y entra en **Realm settings → Email**. Tras guardar y comprobar la conexión, busca la misma cuenta en OpenPulse y pulsa **Reenviar invitación**.
+
+Si usas Gmail como remitente, indica `smtp.gmail.com`, puerto `587`, STARTTLS, autenticación y la dirección completa en **From** y **Username**. Usa una [contraseña de aplicación de Google](https://support.google.com/accounts/answer/185833?hl=es) en Keycloak.
+
+
+## Filtrar usuarios y eliminar una invitación
+<!-- Vista: admin-usuarios -->
+
+### Preguntas frecuentes
+
+- ¿Cómo separo las invitaciones de los usuarios del sistema?
+- ¿Cómo elimino una invitación pendiente?
+
+### Pasos
+
+1. En **Panel de administración → Usuarios**, elige **Usuarios del sistema** o **Invitaciones**. Busca por nombre, usuario o correo, filtra por estado de acceso y elige un orden.
+2. En **Invitaciones** también puedes filtrar por correo enviado o pendiente de envío. Una cuenta aparece entre los usuarios del sistema cuando completa el alta.
+3. Pulsa **Eliminar invitación** y confirma el usuario. Se borrarán la invitación y la cuenta provisional, y el enlace de activación dejará de funcionar. Si la persona ya completó el alta, su cuenta se gestiona desde **Usuarios del sistema**.
+
+
+## Cerrar sesiones de una cuenta
+<!-- Vista: admin-usuarios -->
+
+### Preguntas frecuentes
+
+- ¿Cómo cierro las sesiones de otro usuario?
+- ¿Cómo revoco una sesión sin suspender la cuenta?
+
+### Pasos
+
+1. En **Panel de administración → Usuarios → Usuarios del sistema**, busca la cuenta. La columna **Acceso** indica cuántas sesiones del portal están vigentes.
+2. Pulsa **Gestionar → Cerrar sesiones** y confirma. OpenPulse retira sus sesiones y solicita el cierre a Keycloak. Una cuenta activa puede volver a iniciar sesión.
+3. Revisa el resultado en **Auditoría → Usuarios**.
+
+
+## Atender emergencias y controlar la privacidad
+<!-- Vista: admin-configuracion -->
+
+### Preguntas frecuentes
+
+- ¿Cómo cierro el canal de emergencias?
+- ¿Cómo activo el modo de privacidad?
+- ¿Cómo recibo una llamada de emergencia?
+- ¿Cómo respondo los mensajes de emergencia?
+- ¿Qué comunicaciones puede atender la cuenta administradora?
+
+### Pasos
+
+1. Abre **Emergencias**. Esta cuenta puede recibir llamadas de voz en **1099** y responder a los miembros que le escriban desde ese apartado.
+2. Para suspender la recepción de nuevas llamadas y mensajes, activa **Modo de privacidad** y pulsa **Guardar privacidad**.
+3. Para reabrir el canal, desactiva la opción y guarda. Los miembros conservan sus comunicaciones habituales entre sí.
