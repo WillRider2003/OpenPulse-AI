@@ -1,9 +1,15 @@
 """Remitente opcional de comunicados. Las invitaciones siguen usando Keycloak."""
 
+import asyncio
+import logging
 import os
 import smtplib
 import ssl
 from email.message import EmailMessage
+
+import espacios
+
+logger = logging.getLogger(__name__)
 
 
 def disponible():
@@ -25,3 +31,31 @@ def enviar(titulo, texto, correo):
         if entorno.get("OPENPULSE_CORREO_USUARIO"):
             smtp.login(entorno["OPENPULSE_CORREO_USUARIO"], entorno.get("OPENPULSE_CORREO_CLAVE", ""))
         smtp.send_message(mensaje)
+
+
+def procesar_uno():
+    if not disponible() or not (trabajo := espacios.tomar_correo()):
+        return False
+    try:
+        enviar(trabajo["titulo"], trabajo["mensaje"], trabajo["correo"])
+    except smtplib.SMTPResponseException:
+        estado = "error"
+    except (OSError, smtplib.SMTPException):
+        # Si se pierde la conexión después de DATA, Gmail pudo haber aceptado el mensaje.
+        estado = "incierto"
+    except (ValueError, RuntimeError):
+        estado = "error"
+    else:
+        estado = "aceptado"
+    espacios.resultado_email(trabajo, estado)
+    return True
+
+
+async def vigilar_cola():
+    while True:
+        try:
+            procesado = await asyncio.to_thread(procesar_uno)
+        except Exception:
+            logger.exception("No se pudo consultar la cola de comunicados.")
+            procesado = False
+        await asyncio.sleep(0.3 if procesado else 3)

@@ -22,7 +22,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 from pathlib import Path as RutaArchivo
 from threading import BoundedSemaphore
 from typing import Annotated, Literal
@@ -41,6 +41,7 @@ import admin_api
 import auditoria
 import chat_pool
 import conversaciones
+import correo_equipo
 import emergencias
 import espacios
 import seguridad_asistente
@@ -108,18 +109,23 @@ ENLACES = {
     "keycloak_seguridad": f"{KC_REALM_URL}/account/account-security/signing-in",
 }
 
+if os.getenv("OPENPULSE_MONITOR_LOCAL") == "true":
+    for enlace in ("grafana", "uptime"):
+        ENLACES.pop(enlace, None)
+
+
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def ciclo(_):
-    tarea = asyncio.create_task(vigilar_servicios())
+    tareas = [asyncio.create_task(vigilar_servicios()), asyncio.create_task(correo_equipo.vigilar_cola())]
     try:
         yield
     finally:
-        tarea.cancel()
-        with suppress(asyncio.CancelledError):
-            await tarea
+        for tarea in tareas:
+            tarea.cancel()
+        await asyncio.gather(*tareas, return_exceptions=True)
 
 
 app = FastAPI(title="OpenPulse AI - Portal", docs_url=None, redoc_url=None, lifespan=ciclo)
@@ -556,7 +562,8 @@ def panel_espacios(usuario: dict = Depends(cuenta_portal)):
         raise HTTPException(403, "Consulta los proyectos desde el panel de administración.")
     sub = usuario["sub"]
     return {"proyectos": espacios.proyectos(sub), "tareas": espacios.tareas(sub, propias=True),
-            "avisos": espacios.avisos(sub), "inicio_completado": espacios.inicio(sub)}
+            "avisos": espacios.avisos(sub), "avisos_sin_leer": espacios.avisos_sin_leer(sub),
+            "inicio_completado": espacios.inicio(sub)}
 
 
 @app.get("/api/espacios/{proyecto}")
@@ -566,7 +573,7 @@ def ver_espacio(proyecto: UUID, usuario: dict = Depends(cuenta_portal)):
     if not espacios.es_miembro(id_proyecto, sub):
         raise HTTPException(404, "Proyecto no encontrado.")
     return {"tareas": espacios.tareas(sub, id_proyecto), "miembros": espacios.miembros(id_proyecto),
-            "actas": espacios.actas_proyecto(id_proyecto)}
+            "actas": espacios.actas_proyecto(id_proyecto), "historial": espacios.historial_proyecto(sub, id_proyecto)}
 
 
 class ActualizarTarea(BaseModel):
@@ -582,7 +589,7 @@ def actualizar_tarea(identificador: int, cambio: ActualizarTarea, usuario: dict 
     if not campos or ("estado" in campos and not campos["estado"]):
         raise HTTPException(422, "Indica un cambio válido.")
     try:
-        cambiada = espacios.cambiar_tarea(identificador, usuario["sub"], campos)
+        cambiada = espacios.cambiar_tarea(identificador, usuario["sub"], campos, usuario["usuario"])
     except PermissionError:
         raise HTTPException(403, "Solo la persona autorizada puede hacer ese cambio.") from None
     except ValueError as error:
@@ -699,7 +706,8 @@ def historial_llamadas(pagina: int | None = Query(None, ge=1, le=10), usuario: d
 
 
 @app.post("/api/llamadas", status_code=204)
-def guardar_llamada(llamada: llamadas.Llamada, usuario: dict = Depends(miembro_comunicaciones)):
+def guardar_llamada(llamada: llamadas.Llamada, request: Request, usuario: dict = Depends(miembro_comunicaciones)):
+    cuenta_portal(request, usuario)
     if not usuario.get("sub"):
         raise HTTPException(403, "Se requiere una cuenta para guardar el historial de llamadas")
     llamadas.registrar(usuario["sub"], llamada)
@@ -801,23 +809,32 @@ async def chat(request: Request, consulta: chat_pool.Consulta, usuario: dict = D
     if consulta.usa_externo and not usuario.get("sub"):
         raise HTTPException(403, "El acceso a proveedores externos requiere una cuenta de Keycloak")
     politica = sesiones.politica()
-    if consulta.modo == "externo" and not politica["ia_externa"]:
-        raise HTTPException(403, "IA externa deshabilitada por el administrador.")
     ndjson = "application/x-ndjson" in request.headers.get("accept", "")
     pregunta = consulta.mensajes[-1].content
     sub = usuario.get("sub")
     datos_tareas = None
     consulta_normal = admin_api.texto_busqueda(pregunta).strip(" ¿?¡!.,")
-    if sub and not identidad_admin.es_admin(usuario) and not seguridad_asistente.bloqueo(pregunta) and re.fullmatch(
-            r"(?:que tareas tengo(?: pendientes)?|mis tareas(?: pendientes)?|que me toca hacer|que quedo pendiente para mi)",
-            consulta_normal):
-        datos_tareas = [t for t in espacios.tareas(sub, propias=True) if t["estado"] == "pendiente"][:8]
+    tarea_directa = re.fullmatch(r"(?:(?:de donde salio|fuente de) (?:la tarea|el acuerdo) #?)([0-9]{1,10})", consulta_normal)
+    pregunta_tareas = re.fullmatch(
+        r"(?:que tareas tengo(?: pendientes)?|mis tareas(?: pendientes)?|que me toca hacer|que quedo pendiente(?: para mi)?"
+        r"(?: y de donde salio (?:este|el) acuerdo)?)", consulta_normal)
+    if sub and not identidad_admin.es_admin(usuario) and not seguridad_asistente.bloqueo(pregunta):
+        if pregunta_tareas:
+            datos_tareas = [t for t in espacios.tareas(sub, propias=True) if t["estado"] == "pendiente" and not t["archivado"]][:8]
+        elif tarea_directa:
+            datos_tareas = [t for t in espacios.tareas(sub) if t["id"] == int(tarea_directa[1])]
+    if datos_tareas is None and consulta.modo == "externo" and not politica["ia_externa"]:
+        raise HTTPException(403, "IA externa deshabilitada por el administrador.")
 
     async def flujo():
         if datos_tareas is not None:
-            lineas = [f"- {t['accion']} ({t['proyecto_nombre']}, {t['vencimiento'] or 'sin fecha'}). "
-                      f"Fuente: {t['titulo']}." for t in datos_tareas]
-            texto = "\n".join(lineas) if lineas else "No tienes tareas pendientes asignadas."
+            lineas = []
+            for t in datos_tareas:
+                minutos, segundos = divmod(int(t["marca_s"] or 0), 60)
+                marca = f" · {minutos}:{segundos:02d}" if t["marca_s"] is not None else ""
+                lineas.append(f"- {t['accion']} · {t['asignada_a'] or 'Sin asignar'} · {t['vencimiento'] or 'Sin fecha'}. "
+                              f"Fuente: {t['titulo']}{marca}. [Ver evidencia del acuerdo](#proyectos/{t['proyecto']}/{t['id']})")
+            texto = "\n".join(lineas) if lineas else "No hay un acuerdo disponible para esta consulta." if tarea_directa else "No tienes tareas pendientes asignadas."
             texto += "\n\n[Ver mis tareas y fuentes](#proyectos)"
             eventos = [{"tipo": "proveedor", "nombre": "Mis tareas de OpenPulse", "externo": False},
                        {"tipo": "texto", "texto": texto}, {"tipo": "fin"}]
@@ -1018,6 +1035,8 @@ async def publicar_acta(cuerpo: Publicacion, request: Request, usuario: dict = D
             raise HTTPException(422, "Aprueba el acta antes de adjuntarla al proyecto.")
         if not espacios.es_miembro(proyecto, sub):
             raise HTTPException(404, "Proyecto no encontrado.")
+        if not espacios.proyecto_activo(proyecto):
+            raise HTTPException(409, "El proyecto está archivado.")
         revision = str(cuerpo.revision)
         try:
             nueva = espacios.importar_acta(revision, proyecto, sub, titulo, acta)

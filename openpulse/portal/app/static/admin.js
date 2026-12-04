@@ -64,7 +64,8 @@ function iniciarAdmin() {
   $("#adminUsers").onclick = (e) => {
     const boton = e.target.closest("[data-admin-cuenta]");
     if (!boton) return;
-    if (boton.dataset.cerrarSesiones === "true") cerrarSesionesAdmin(boton);
+    if (boton.dataset.historialInv === "true") historialEnvioInvitacion(boton);
+    else if (boton.dataset.cerrarSesiones === "true") cerrarSesionesAdmin(boton);
     else if (boton.dataset.borrarInv === "true") borrarDesdeAdmin(boton);
     else if (boton.dataset.reenviarInv === "true") reenviarDesdeAdmin(boton);
     else if (boton.dataset.restablecer2fa === "true") restablecer2faAdmin(boton);
@@ -134,9 +135,10 @@ async function cargarSeguimientoAdmin() {
   ]);
   const totales = cuentas.value?.totales;
   $("#adminFollowMembers").textContent = totales ? `${totales.miembros} en el directorio` : "Revisa el directorio";
-  $("#adminFollowInvites").textContent = totales ? `${totales.invitaciones} por activar` : "Revisa el estado del envío";
+  const sinEnvio = (totales?.pendientes || 0) + (totales?.vencidas || 0);
+  $("#adminFollowInvites").textContent = totales ? `${sinEnvio} requieren revisar el envío · ${totales.invitaciones} por activar` : "Revisa el estado del envío";
   $("#adminFollowEmergency").textContent = emergencias.status === "fulfilled"
-    ? emergencias.value.privacidad ? "Privacidad activada" : "Abierto · extensión " + emergencias.value.extension
+    ? emergencias.value.privacidad ? "Privacidad activada" : `${(emergencias.value.hilos || []).filter(h => h.estado !== "resuelto").length} incidentes pendientes · ext. ${emergencias.value.extension}`
     : "Revisa la disponibilidad del canal";
 }
 
@@ -188,6 +190,7 @@ async function cargarUsuariosAdmin(pagina) {
     contador.textContent = String(total);
     contador.hidden = false;
   }
+  const estados = {enviada:["Aceptada por SMTP","ok"], pendiente:["Pendiente de envío","wait"], vencida:["Vencida","caido"], activada:["Activada","ok"]};
   lista.innerHTML = datos.usuarios.map((u) => `<tr>
     <td data-label="Usuario"><b>${esc(u.usuario)}</b></td>
     <td data-label="Nombre y correo"><span class="directory-person">${esc(u.nombre) || "—"}
@@ -195,11 +198,13 @@ async function cargarUsuariosAdmin(pagina) {
     <td data-label="Acceso">${u.protegida ? '<span class="sub">Cuenta de gestión</span>' :
       `<span class="directory-access"><span class="pill ${u.habilitada ? "ok" : "caido"}">${u.habilitada ? "Activa" : "Suspendida"}</span>
       ${invitaciones ? "" : `<small>${esc(u.sesiones_portal)} ${u.sesiones_portal === 1 ? "sesión del portal" : "sesiones del portal"}</small>`}</span>`}</td>
-    ${invitaciones ? `<td data-label="Invitación"><span class="pill ${u.invitacion === "enviada" ? "ok" : "wait"}">${u.invitacion === "enviada" ? "Enviada · por activar" : "Envío pendiente"}</span></td>` : ""}
+    ${invitaciones ? `<td data-label="Invitación"><span class="pill ${estados[u.invitacion]?.[1] || "wait"}">${estados[u.invitacion]?.[0] || "—"}</span>
+      ${u.ultimo_envio ? `<small class="sub directorio-fecha">Último intento · ${esc(adminFecha.format(new Date(u.ultimo_envio * 1000)))} UTC</small>` : ""}</td>` : ""}
     <td data-label="Acciones">${u.protegida ? '<span class="sub">Administradora</span>' :
       `<details class="admin-row-menu"><summary class="btn sm"><span>Gestionar</span>${icon("chev")}</summary><div class="admin-user-actions">
-        ${u.habilitada && u.invitacion === "pendiente" ? `<button type="button" class="btn sm" data-admin-cuenta="${esc(u.id)}" data-reenviar-inv="true">${icon("mail")}Reenviar</button>` : ""}
-        ${invitaciones ?
+        ${u.habilitada && (["pendiente","vencida"].includes(u.invitacion) || u.invitacion === "enviada" && !u.ultimo_envio) ? `<button type="button" class="btn sm" data-admin-cuenta="${esc(u.id)}" data-reenviar-inv="true">${icon("mail")}${u.invitacion === "pendiente" ? "Reenviar" : "Renovar enlace"}</button>` : ""}
+        ${invitaciones ? `<button type="button" class="btn sm" data-admin-cuenta="${esc(u.id)}" data-historial-inv="true">Ver intentos</button>` : ""}
+        ${invitaciones && u.invitacion !== "activada" ?
           `<button type="button" class="btn sm danger" data-admin-cuenta="${esc(u.id)}" data-usuario="${esc(u.usuario)}"
             data-borrar-inv="true">${icon("trash")}Eliminar invitación</button>` :
           `<button type="button" class="btn sm" data-admin-cuenta="${esc(u.id)}" data-usuario="${esc(u.usuario)}"
@@ -210,6 +215,14 @@ async function cargarUsuariosAdmin(pagina) {
           data-usuario="${esc(u.usuario)}" data-habilitar="${!u.habilitada}">${u.habilitada ? "Suspender" : "Reactivar"}</button>
       </div></details>`}</td></tr>`
   ).join("") || `<tr><td colspan="${columnas}">${invitaciones ? "No hay invitaciones para estos filtros." : "No hay usuarios del sistema para estos filtros."}</td></tr>`;
+}
+
+function historialEnvioInvitacion(boton) {
+  return tareaAdmin(boton, async () => {
+    const r = await api(`/api/admin/usuarios/${encodeURIComponent(boton.dataset.adminCuenta)}/invitacion/envios`);
+    const texto = r.envios.map(e => `${adminFecha.format(new Date(e.fecha * 1000))} UTC · ${e.detalle}`).join("\n");
+    await dialogo({titulo:"Intentos de envío", texto:texto || "No hay intentos registrados para esta invitación.", soloAviso:true, aceptar:"Cerrar"});
+  });
 }
 
 async function invitarDesdeAdmin(evento) {

@@ -15,6 +15,7 @@ import time
 
 RAIZ = Path(__file__).resolve().parent
 ENV = RAIZ / ".env"
+ENV_COMPARTIR = RAIZ / ".env.compartir"
 EQUIPO = (
     ("1001", "willian.antaurco", "Willian", "Antaurco"),
     ("1002", "rosell.pretel", "Rosell", "Pretel"),
@@ -30,7 +31,7 @@ def escribir_nuevo(path, contenido):
         archivo.write(contenido)
 
 
-def inicializar(ip, proyecto):
+def inicializar(ip, proyecto, *, compartir=False, dominio=None, tls_dir=None):
     host = ipaddress.IPv4Address(ip)
     if host.is_loopback or host.is_unspecified or host.is_multicast or host.is_link_local:
         raise ValueError("Indica la IPv4 LAN del equipo servidor")
@@ -57,15 +58,30 @@ def inicializar(ip, proyecto):
         "CADDY_FILE": "./caddy/Caddyfile.openpulse",
         "OLLAMA_MODEL": "qwen2.5:1.5b",
     }
-    escribir_nuevo(ENV, "".join(f"{clave}={valor}\n" for clave, valor in config.items()))
-    print("Configuración creada en .env. Guarda una copia privada.", flush=True)
+    if compartir:
+        if ipaddress.IPv4Address(host) not in ipaddress.IPv4Network("100.64.0.0/10") or not dominio or not re.fullmatch(
+                r"[a-z0-9][a-z0-9.-]*\.ts\.net", dominio) or not tls_dir:
+            raise ValueError("Indica la IPv4, el DNS de Tailscale y el directorio de su certificado HTTPS.")
+        tls = Path(tls_dir).expanduser().resolve()
+        if not all((tls / nombre).is_file() for nombre in ("cert.pem", "key.pem")):
+            raise ValueError("El directorio TLS debe contener cert.pem y key.pem.")
+        config.update({
+            "OPENPULSE_TS_IP": host, "OPENPULSE_TS_HOST": dominio, "OPENPULSE_TLS_DIR": f"'{tls}'",
+            "OPENPULSE_KC_DB_PASSWORD": secrets.token_urlsafe(32),
+            "KC_HOSTNAME": f"https://{dominio}:8444",
+            "KC_REALM_URL": f"https://{dominio}:8444/realms/openpulse",
+            "ASTERISK_PJSIP_FILE": "./asterisk/conf/generado-compartir/pjsip.base.conf",
+        })
+    archivo = ENV_COMPARTIR if compartir else ENV
+    escribir_nuevo(archivo, "".join(f"{clave}={valor}\n" for clave, valor in config.items()))
+    print(f"Configuración creada en {archivo.name}. Guarda una copia privada.", flush=True)
 
 
-def leer_env():
-    if not ENV.is_file():
-        raise ValueError("Falta .env. Usa init-config en una instalación nueva.")
+def leer_env(archivo=ENV):
+    if not archivo.is_file():
+        raise ValueError(f"Falta {archivo.name}. Usa init-config en una instalación nueva.")
     datos = {}
-    for linea in ENV.read_text(encoding="utf-8-sig").splitlines():
+    for linea in archivo.read_text(encoding="utf-8-sig").splitlines():
         match = re.match(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$", linea)
         if match:
             datos[match[1]] = match[2].strip().strip("'\"")
@@ -82,13 +98,18 @@ def comando(*args, entrada=None, silencioso=False, opcional=False):
 
 
 class Instalacion:
-    def __init__(self, config, proyecto):
+    def __init__(self, config, proyecto, compartir=False):
         self.config = config
         self.ip = config["HOST_IP"]
         self.proyecto = proyecto
-        self.dc = ("docker", "compose", "--project-name", proyecto, "--env-file", str(ENV))
-        self.nextcloud = f"https://{self.ip}:8443"
-        self.portal = f"https://{self.ip}:8445"
+        self.compartir = compartir
+        self.dominio = config["OPENPULSE_TS_HOST"] if compartir else self.ip
+        self.dc = ("docker", "compose", "--project-name", proyecto, "--env-file",
+                   str(ENV_COMPARTIR if compartir else ENV))
+        if compartir:
+            self.dc += ("-f", "docker-compose.yml", "-f", "compose.compartir.yml")
+        self.nextcloud = f"https://{self.dominio}:8443"
+        self.portal = f"https://{self.dominio}:8445"
 
     def compose(self, *args, **opciones):
         return comando(*self.dc, *args, **opciones)
@@ -126,7 +147,7 @@ class Instalacion:
             raise RuntimeError("La identidad de la instalación y el archivo .env no coinciden.")
 
     def telefonia(self):
-        destino = RAIZ / "asterisk" / "conf" / "generado"
+        destino = RAIZ / "asterisk" / "conf" / ("generado-compartir" if self.compartir else "generado")
         destino.mkdir(parents=True, exist_ok=True)
         base = destino / "pjsip.base.conf"
         extensiones = {ext for ext, *_ in EQUIPO}
@@ -205,7 +226,8 @@ remove_existing=yes
 """)
             # Extension senuelo SOLO para la auditoria de hacking etico (scripts/5_seguridad_hacking_etico_real.ps1):
             # clave debil a proposito y contexto bloqueado [default], asi que aunque se comprometa no puede llamar.
-            bloques.append("""[9999]
+            if not self.compartir:
+                bloques.append("""[9999]
 type=endpoint
 context=default
 disallow=all
@@ -304,14 +326,13 @@ remove_existing=yes
         self.occ("talk:stun:add", f"{self.ip}:3478", opcional=True)
         self.occ("talk:turn:add", "turn", f"{self.ip}:3478", "udp,tcp",
                  "--secret=" + self.config["TURN_SECRET"], opcional=True)
-        ca = RAIZ / "caddy" / "caddy_root_ca.crt"
-        self.compose("cp", "caddy:/data/caddy/pki/authorities/local/root.crt", str(ca))
-        self.compose("exec", "-T", "-u", "www-data", "nextcloud", "sh", "-c",
-                     "umask 077; cat > /tmp/openpulse-ca.pem", entrada=ca.read_text(), silencioso=True)
-        self.occ("security:certificates:import", "/tmp/openpulse-ca.pem")
-        # Collabora va detras de Caddy (TLS en :9443, ssl.termination=true): Nextcloud lo usa por esa misma URL publica,
-        # asi el editor que recibe el navegador es https/wss. Requiere la CA de Caddy importada (justo arriba).
-        self.occ("richdocuments:activate-config", "--wopi-url=" + f"https://{self.ip}:9443",
+        if not self.compartir:
+            ca = RAIZ / "caddy" / "caddy_root_ca.crt"
+            self.compose("cp", "caddy:/data/caddy/pki/authorities/local/root.crt", str(ca))
+            self.compose("exec", "-T", "-u", "www-data", "nextcloud", "sh", "-c",
+                         "umask 077; cat > /tmp/openpulse-ca.pem", entrada=ca.read_text(), silencioso=True)
+            self.occ("security:certificates:import", "/tmp/openpulse-ca.pem")
+        self.occ("richdocuments:activate-config", "--wopi-url=" + f"https://{self.dominio}:9443",
                  "--callback-url=http://nextcloud")
         self.occ("config:app:delete", "richdocuments", "public_wopi_url", opcional=True)
         self.occ("user_oidc:provider", "Keycloak", "--clientid=nextcloud", "--clientsecret=" + secreto_oidc,
@@ -338,7 +359,8 @@ remove_existing=yes
                          "groups": [], "redirect": True}}
         self.occ("config:app:set", "external", "sites", "--value=" + json.dumps(enlace, separators=(",", ":")))
         print(f"Portal: {self.portal} · archivos y reuniones: {self.nextcloud}", flush=True)
-        print(f"Certificado público local: {ca}", flush=True)
+        if not self.compartir:
+            print(f"Certificado público local: {ca}", flush=True)
 
     def esperar_portal(self):
         def listo():
@@ -379,20 +401,23 @@ def main():
     parser.add_argument("accion", choices=("init-config", "bootstrap", "update-portal", "prepare-telephony"))
     parser.add_argument("--host", help="IPv4 LAN del servidor; requerida para init-config")
     parser.add_argument("--project", help="Nombre exacto del proyecto Compose")
+    parser.add_argument("--compartir", action="store_true", help="Usa la configuración privada de Tailscale")
+    parser.add_argument("--dominio", help="Nombre DNS .ts.net para la instalación compartida")
+    parser.add_argument("--tls-dir", help="Directorio privado con cert.pem y key.pem")
     args = parser.parse_args()
     try:
-        config = {} if args.accion == "init-config" else leer_env()
+        config = {} if args.accion == "init-config" else leer_env(ENV_COMPARTIR if args.compartir else ENV)
         proyecto = args.project or os.environ.get("COMPOSE_PROJECT_NAME") or config.get("COMPOSE_PROJECT_NAME", "openpulse")
         if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", proyecto):
             raise ValueError("Nombre de proyecto Compose inválido")
         if args.accion == "init-config":
             if not args.host:
                 parser.error("init-config requiere --host")
-            inicializar(args.host, proyecto)
+            inicializar(args.host, proyecto, compartir=args.compartir, dominio=args.dominio, tls_dir=args.tls_dir)
         else:
             if "HOST_IP" not in config:
                 raise ValueError("Configura HOST_IP en .env")
-            instalacion = Instalacion(config, proyecto)
+            instalacion = Instalacion(config, proyecto, args.compartir)
             if args.accion == "bootstrap":
                 instalacion.bootstrap()
             elif args.accion == "prepare-telephony":

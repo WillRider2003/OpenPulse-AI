@@ -1,0 +1,49 @@
+{
+	auto_https disable_redirects
+}
+
+(certificado_tailnet) {
+	tls /run/openpulse-tls/cert.pem /run/openpulse-tls/key.pem
+}
+
+https://{$OPENPULSE_HOST}:8443 {
+	import certificado_tailnet
+	reverse_proxy nextcloud:80 {
+		header_down -X-Frame-Options
+		header_down Content-Security-Policy "frame-ancestors 'self'" "frame-ancestors 'self' https://{$OPENPULSE_HOST}:8445"
+	}
+}
+
+https://{$OPENPULSE_HOST}:8444 {
+	import certificado_tailnet
+	@identidad path /realms/openpulse /realms/openpulse/* /resources/*
+	handle @identidad {
+		reverse_proxy keycloak:8080 {
+			header_down -X-Frame-Options
+			header_down Content-Security-Policy "frame-ancestors 'self'" "frame-ancestors 'self' https://{$OPENPULSE_HOST}:8445"
+		}
+	}
+	handle {
+		respond 404
+	}
+}
+
+https://{$OPENPULSE_HOST}:9443 {
+	import certificado_tailnet
+	reverse_proxy collabora:9980 {
+		header_down Content-Security-Policy "frame-ancestors" "frame-ancestors https://{$OPENPULSE_HOST}:8445"
+	}
+}
+
+https://{$OPENPULSE_HOST}:8445 {
+	import certificado_tailnet
+	handle /interno/* {
+		respond 404
+	}
+	handle /ws {
+		reverse_proxy asterisk:8088
+	}
+	handle {
+		reverse_proxy portal:8000
+	}
+}

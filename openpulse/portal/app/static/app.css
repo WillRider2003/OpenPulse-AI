@@ -1525,3 +1525,37 @@ body { background:radial-gradient(ellipse at 80% 0%,color-mix(in srgb,var(--acce
   font:inherit; text-overflow:ellipsis;
 }
 #trabajoTareasPanel {scroll-margin-top:85px}
+
+/* Agenda y gestión de equipos */
+.inicio-pendientes {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.75rem; margin:0 0 .95rem}
+.inicio-pendientes .card {display:flex; gap:.6rem; align-items:flex-start; padding:.72rem .85rem; min-width:0}
+.inicio-pendientes .ico,.gestion-panel .ico {flex:none; display:grid; place-items:center}
+.inicio-pendientes h2,.gestion-fila h3,.gestion-listado h2 {margin:0; font-size:.95rem}
+.inicio-pendientes p,.gestion-fila p {margin:.22rem 0; color:var(--muted); overflow-wrap:anywhere}
+.gestion-vistas {display:flex; flex-wrap:wrap; gap:.35rem}
+.gestion-vistas .btn[aria-pressed="true"] {border-color:var(--mint-strong); color:var(--mint-strong); background:var(--surface)}
+.gestion-filtros {display:grid; grid-template-columns:minmax(0,1fr) minmax(0,13rem); gap:.7rem; margin:.75rem 0}
+.gestion-filtros label {display:grid; gap:.25rem; font-size:.82rem; font-weight:650}
+.gestion-filtros .in {width:100%; min-height:2.6rem; min-width:0}
+.gestion-filas {display:grid; gap:.52rem}
+.gestion-fila {display:flex; justify-content:space-between; align-items:center; gap:.6rem; padding:.65rem .8rem; border:1px solid var(--line); border-radius:.65rem; min-width:0}
+.gestion-panel {position:fixed; inset:0 0 0 auto; margin:0; width:min(32rem,100vw); height:100dvh; max-height:100dvh; border-radius:var(--panel-radius) 0 0 var(--panel-radius)}
+.gestion-panel .trabajo-form>button[type="submit"] {position:sticky; bottom:.55rem; z-index:1}
+.gestion-panel .trabajo-form select.in {min-height:2.65rem}
+.gestion-verificar {display:flex; flex-wrap:wrap; gap:.4rem; align-items:center; margin:.55rem 0}
+.gestion-verificar p {margin:0; flex-basis:100%}
+.gestion-envios {padding-inline-start:1.1rem; max-height:12rem; overflow:auto}
+.lote-edicion {grid-column:1/-1; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.4rem}
+.lote-error,[aria-invalid="true"] {color:var(--danger,#c33245)}
+.directorio-fecha {display:block; margin-top:.3rem}
+#loteFilas {max-height:22rem}
+[data-acuerdo] {scroll-margin-top:85px}
+[data-acuerdo]:focus-visible {outline:2px solid var(--mint-strong); outline-offset:3px}
+@media(max-width:760px) {
+  .inicio-pendientes {grid-template-columns:minmax(0,1fr)}
+  .gestion-panel {width:100vw; max-width:100vw; border-radius:0}
+}
+@media(max-width:530px) {
+  .gestion-filtros,.lote-edicion {grid-template-columns:minmax(0,1fr)}
+  .gestion-fila .btn,.gestion-vistas .btn {min-height:2.55rem}
+}

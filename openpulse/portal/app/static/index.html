@@ -6,7 +6,7 @@
   <title>OpenPulse AI · Portal</title>
   <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
   <script src="/static/theme.js"></script>
-  <link rel="stylesheet" href="/static/app.css?v=expostem">
+  <link rel="stylesheet" href="/static/app.css?v=continuidad-2">
 </head>
 <body>
 <a class="skip-link" href="#workspace">Saltar al contenido</a>
@@ -80,6 +80,11 @@
             <a class="btn ghost-dark" href="#operacion"><svg class="i" data-i="chart"></svg>Operación y SLA</a>
           </div>
         </header>
+        <section class="inicio-pendientes hidden" id="inicioPendientes" data-miembro aria-label="Pendientes del equipo" aria-busy="true">
+          <article class="card"><span class="ico b"><svg class="i" data-i="video"></svg></span><div><h2>Próxima reunión</h2><p id="inicioReunion">Consultando…</p><a class="btn sm hidden" id="inicioEntrarReunion" target="_blank" rel="noopener">Entrar a la reunión</a></div></article>
+          <article class="card"><span class="ico g"><svg class="i" data-i="check"></svg></span><div><h2>Tareas próximas a vencer</h2><p id="inicioTareas">Consultando…</p><a class="link" href="#proyectos">Mis tareas</a></div></article>
+          <article class="card"><span class="ico o"><svg class="i" data-i="bell"></svg></span><div><h2>Comunicados</h2><p id="inicioComunicadosTexto">Consultando…</p><a class="link" href="#proyectos">Ver avisos</a></div></article>
+        </section>
         <div class="dashboard-metrics" aria-label="Resumen operativo">
           <article class="card"><div class="ico g"><svg class="i" data-i="pulse"></svg></div><div><span>Servicios disponibles</span><b id="kpiServicios">—</b></div></article>
           <article class="card"><div class="ico b"><svg class="i" data-i="users"></svg></div><div><span>Personas en el directorio</span><b id="kpiEquipo">—</b></div></article>
@@ -655,17 +660,6 @@
             <a class="card workspace-kpi-link" href="#operacion"><span class="ico g"><svg class="i" data-i="pulse"></svg></span><div><span>Servicios disponibles</span><strong id="adminServicesCount">—</strong></div></a>
             <a class="card workspace-kpi-link" href="#admin-configuracion"><span class="ico o"><svg class="i" data-i="shield"></svg></span><div><span>Tiempo máximo de sesión</span><strong id="adminTimeout">—</strong></div></a>
           </div>
-          <div class="workspace-admin-grid">
-            <article class="card admin-card admin-services-card">
-              <div class="card-h workspace-card-head"><div class="ico g"><svg class="i" data-i="pulse"></svg></div><div><h2>Estado de los servicios</h2></div><button class="btn sm" id="adminRefresh" type="button">Actualizar</button></div>
-              <div id="adminServices" class="admin-services"></div>
-            </article>
-            <article class="card admin-card admin-activity-card">
-              <div class="card-h workspace-card-head"><div class="ico p"><svg class="i" data-i="file"></svg></div><div><h2>Actividad de hoy</h2></div><a class="btn sm" href="#admin-auditoria">Ver auditoría</a></div>
-              <ul class="workspace-activity" id="adminActividad"></ul>
-            </article>
-          </div>
-
           <section class="card admin-card admin-followup" aria-labelledby="adminFollowupTitle">
             <header class="card-h"><h2 id="adminFollowupTitle">Seguimiento del equipo</h2></header>
             <div class="admin-followup-grid">
@@ -686,6 +680,18 @@
               </a>
             </div>
           </section>
+
+          <div class="workspace-admin-grid">
+            <article class="card admin-card admin-services-card">
+              <div class="card-h workspace-card-head"><div class="ico g"><svg class="i" data-i="pulse"></svg></div><div><h2>Estado de los servicios</h2></div><button class="btn sm" id="adminRefresh" type="button">Actualizar</button></div>
+              <div id="adminServices" class="admin-services"></div>
+            </article>
+            <article class="card admin-card admin-activity-card">
+              <div class="card-h workspace-card-head"><div class="ico p"><svg class="i" data-i="file"></svg></div><div><h2>Actividad de hoy</h2></div><a class="btn sm" href="#admin-auditoria">Ver auditoría</a></div>
+              <ul class="workspace-activity" id="adminActividad"></ul>
+            </article>
+          </div>
+
         </div>
 
         <article class="card admin-card hidden" data-admin-panel="usuarios">
@@ -711,7 +717,7 @@
               <input class="in" id="adminUserSearch" type="search" maxlength="100" placeholder="Buscar por nombre, usuario o correo">
             </label>
             <label>Acceso<select class="in" id="adminUserAccess"><option value="todos">Todos</option><option value="activas">Activas</option><option value="suspendidas">Suspendidas</option></select></label>
-            <label id="adminInviteFilter" hidden>Envío<select class="in" id="adminUserDelivery"><option value="todos">Todos</option><option value="enviada">Enviada</option><option value="pendiente">Pendiente de envío</option></select></label>
+            <label id="adminInviteFilter" hidden>Envío<select class="in" id="adminUserDelivery"><option value="todos">Todos</option><option value="vencida">Vencida</option><option value="activada">Activada</option><option value="enviada">Aceptada por SMTP</option><option value="pendiente">Pendiente de envío</option></select></label>
             <label>Orden<select class="in" id="adminUserSort"><option value="usuario">Usuario (A–Z)</option><option value="nombre">Nombre (A–Z)</option><option value="recientes">Más recientes</option></select></label>
             <div class="directory-filter-actions">
               <button class="btn mint" type="submit"><svg class="i" data-i="search" aria-hidden="true"></svg>Buscar</button>
@@ -755,50 +761,25 @@
 
         <div class="hidden" data-admin-panel="equipos">
           <div class="trabajo-kpis" id="gestionIndicadores" aria-label="Indicadores de equipos"></div>
-          <div class="trabajo-columnas">
-            <div class="trabajo-columna">
-              <section class="card admin-card trabajo-card">
-                <header class="card-h"><span class="ico b"><svg class="i" data-i="users"></svg></span><h2>Directorio y telefonía</h2></header>
-                <form class="card-b trabajo-form" id="equipoPersona">
-                  <label>Integrante<select class="in" name="sub" required></select></label>
-                  <div class="trabajo-form-doble"><label>Equipo<input class="in" name="equipo" maxlength="80"></label><label>Función<input class="in" name="funcion" maxlength="80"></label></div>
-                  <label class="trabajo-check"><input type="checkbox" name="telefono"> Habilitar extensión web</label>
-                  <p class="sub" id="equipoExtension"></p>
-                  <button class="btn mint" type="submit">Guardar ficha</button>
-                </form>
-              </section>
-              <section class="card admin-card trabajo-card">
-                <header class="card-h"><span class="ico p"><svg class="i" data-i="grid"></svg></span><h2>Proyectos</h2></header>
-                <form class="card-b trabajo-form" id="equipoProyecto">
-                  <label>Nombre<input class="in" name="nombre" maxlength="75" required></label>
-                  <label>Descripción<input class="in" name="descripcion" maxlength="300"></label>
-                  <label>Sala de Nextcloud Talk<input class="in" name="sala" type="url" placeholder="https://…/call/…"></label>
-                  <label>Carpeta de Nextcloud<input class="in" name="documentos" type="url" placeholder="https://…/apps/files?dir=…"></label>
-                  <fieldset><legend>Integrantes</legend><div class="trabajo-integrantes" id="proyectoIntegrantes"></div></fieldset>
-                  <p class="sub">Las salas y carpetas usan los permisos de Nextcloud.</p>
-                  <button class="btn mint" type="submit">Crear proyecto</button>
-                </form>
-              </section>
+          <section class="card trabajo-card" aria-labelledby="gestionListaTitulo">
+            <header class="card-h"><span class="ico b"><svg class="i" data-i="users"></svg></span><h2 id="gestionListaTitulo">Directorio y telefonía</h2><button id="gestionAccion" type="button" class="btn sm mint hidden"></button></header>
+            <div class="card-b gestion-listado">
+              <nav class="gestion-vistas" aria-label="Vistas de equipos">
+                <button class="btn sm" type="button" data-gestion-vista="personas" aria-pressed="true">Integrantes</button>
+                <button class="btn sm" type="button" data-gestion-vista="proyectos" aria-pressed="false">Proyectos</button>
+                <button class="btn sm" type="button" data-gestion-vista="avisos" aria-pressed="false">Comunicados</button>
+                <button class="btn sm" type="button" data-gestion-vista="calidad" aria-pressed="false">Calidad de voz</button>
+              </nav>
+              <div class="gestion-filtros" id="gestionFiltros">
+                <label>Buscar<input class="in" id="gestionBuscar" type="search" maxlength="100"></label>
+                <label>Estado<select class="in" id="gestionFiltro"></select></label>
+              </div>
+              <div id="gestionPersonas" class="gestion-filas"></div>
+              <div id="gestionProyectos" class="gestion-filas hidden"></div>
+              <div id="equipoAvisosHistorial" class="gestion-filas hidden"></div>
+              <div id="equipoCalidad" class="hidden"></div>
             </div>
-            <div class="trabajo-columna">
-              <section class="card admin-card trabajo-card">
-                <header class="card-h"><span class="ico o"><svg class="i" data-i="mail"></svg></span><h2>Comunicados</h2></header>
-                <form class="card-b trabajo-form" id="equipoAviso">
-                  <label>Destinatarios<select class="in" name="proyecto"></select></label>
-                  <label>Asunto<input class="in" name="titulo" maxlength="120" required></label>
-                  <label>Mensaje<textarea class="in" name="mensaje" maxlength="3500" rows="3" required></textarea></label>
-                  <label class="trabajo-check"><input type="checkbox" name="email"> Enviar también por correo</label>
-                  <p class="sub" id="equipoSMTP"></p>
-                  <button class="btn mint" type="submit">Revisar destinatarios</button>
-                </form>
-                <div id="equipoAvisosHistorial" class="card-b trabajo-avisos"></div>
-              </section>
-              <section class="card admin-card trabajo-card">
-                <header class="card-h"><span class="ico g"><svg class="i" data-i="pulse"></svg></span><div><h2>Calidad por llamada</h2><p>Audio WebRTC · hasta 40 llamadas medidas</p></div></header>
-                <div class="card-b" id="equipoCalidad"></div>
-              </section>
-            </div>
-          </div>
+          </section>
         </div>
 
         <article class="card admin-card hidden" data-admin-panel="auditoria">
@@ -821,6 +802,53 @@
       </section>
     </main>
 
+    <dialog class="portal-dialog operativo-dialog gestion-panel" id="equipoPersonaDialog" aria-labelledby="gestionPersonaTitulo">
+      <header class="dialog-head"><span class="ico b"><svg class="i" data-i="users"></svg></span><h2 id="gestionPersonaTitulo">Ficha de integrante</h2>
+        <form method="dialog"><button class="btn sm dialog-close" aria-label="Cerrar ficha">×</button></form></header>
+      <form class="card-b trabajo-form" id="equipoPersona">
+        <label>Integrante<select class="in" name="sub" required></select></label>
+        <div class="trabajo-form-doble"><label>Equipo<input class="in" name="equipo" maxlength="80"></label><label>Función<input class="in" name="funcion" maxlength="80"></label></div>
+        <label class="trabajo-check"><input type="checkbox" name="telefono"> Habilitar extensión web</label>
+        <p class="sub" id="equipoExtension"></p>
+        <button class="btn mint" type="submit">Guardar ficha</button>
+      </form>
+    </dialog>
+    <dialog class="portal-dialog operativo-dialog gestion-panel" id="equipoProyectoDialog" aria-labelledby="gestionProyectoTitulo">
+      <header class="dialog-head"><span class="ico p"><svg class="i" data-i="grid"></svg></span><h2 id="gestionProyectoTitulo">Proyecto</h2>
+        <form method="dialog"><button class="btn sm dialog-close" aria-label="Cerrar proyecto">×</button></form></header>
+      <form class="card-b trabajo-form" id="equipoProyecto">
+        <label>Nombre<input class="in" name="nombre" maxlength="75" required></label>
+        <label>Descripción<input class="in" name="descripcion" maxlength="300"></label>
+        <label>Sala de Nextcloud Talk<input class="in" name="sala" type="url" placeholder="https://…/call/…"></label>
+        <label>Carpeta de Nextcloud<input class="in" name="documentos" type="url" placeholder="https://…/apps/files?dir=…"></label>
+        <label>Próxima reunión<input class="in" name="reunion" type="datetime-local"></label>
+        <fieldset><legend>Integrantes</legend><div class="trabajo-integrantes" id="proyectoIntegrantes"></div></fieldset>
+        <label>Responsable del proyecto<select class="in" name="responsable"></select></label>
+        <label class="trabajo-check hidden" id="gestionCampoArchivo"><input type="checkbox" name="archivado"> Mantener el proyecto archivado</label>
+        <p class="sub">Las salas y carpetas gestionan sus permisos en Nextcloud.</p>
+        <div id="gestionImpacto" class="hidden"></div>
+        <label class="hidden" id="gestionCampoReasignar">Reasignar tareas pendientes a<select class="in" name="reasignar"></select></label>
+        <p class="sub" id="gestionProyectoEstado" role="status"></p>
+        <button class="btn mint" type="submit" id="gestionGuardarProyecto">Guardar proyecto</button>
+      </form>
+    </dialog>
+    <dialog class="portal-dialog operativo-dialog gestion-panel" id="equipoAvisoDialog" aria-labelledby="gestionAvisoTitulo">
+      <header class="dialog-head"><span class="ico o"><svg class="i" data-i="mail"></svg></span><h2 id="gestionAvisoTitulo">Nuevo comunicado</h2>
+        <form method="dialog"><button class="btn sm dialog-close" aria-label="Cerrar comunicado">×</button></form></header>
+      <form class="card-b trabajo-form" id="equipoAviso">
+        <label>Destinatarios<select class="in" name="proyecto"></select></label>
+        <label>Asunto<input class="in" name="titulo" maxlength="120" required></label>
+        <label>Mensaje<textarea class="in" name="mensaje" maxlength="3500" rows="4" required></textarea></label>
+        <label class="trabajo-check"><input type="checkbox" name="email"> Enviar también por correo</label>
+        <p class="sub" id="equipoSMTP"></p><p class="sub" id="gestionAvisoEstado" role="status"></p>
+        <button class="btn mint" type="submit">Revisar destinatarios</button>
+      </form>
+    </dialog>
+    <dialog class="portal-dialog operativo-dialog" id="equipoEnvioDialog" aria-labelledby="gestionEnvioTitulo">
+      <header class="dialog-head"><span class="ico o"><svg class="i" data-i="mail"></svg></span><h2 id="gestionEnvioTitulo">Estado de envío</h2>
+        <form method="dialog"><button class="btn sm dialog-close" aria-label="Cerrar detalle">×</button></form></header>
+      <div class="card-b trabajo-form" id="gestionEnvioDetalle"></div>
+    </dialog>
     <dialog class="portal-dialog operativo-dialog" id="loteDialog" aria-labelledby="loteTitulo">
       <header class="dialog-head"><span class="ico b"><svg class="i" data-i="upload"></svg></span>
         <div><h2 id="loteTitulo">Invitar en lote</h2><p>Una persona por fila con el formato Nombre | Apellido | Correo.</p></div>
@@ -829,7 +857,8 @@
       <div class="card-b trabajo-form">
         <label for="loteTexto">Lista de personas <small>Hasta 25 filas por lote.</small></label>
         <textarea class="in" id="loteTexto" rows="5" maxlength="10000" placeholder="María | Núñez | maria@example.com"></textarea>
-        <label class="lote-upload">Cargar archivo de texto<input id="loteArchivo" type="file" accept=".txt,.csv,text/plain,text/csv"></label>
+        <a class="link" id="lotePlantilla" download="openpulse-invitaciones.csv" href="data:text/csv;charset=utf-8,%EF%BB%BFNombre%3BApellido%3BCorreo%0D%0A">Descargar plantilla CSV para Excel</a>
+        <label class="lote-upload">Cargar TXT o CSV<input id="loteArchivo" type="file" accept=".txt,.csv,text/plain,text/csv"></label>
         <div class="account-actions"><button class="btn" id="loteRevisar" type="button">Revisar lista</button><button class="btn mint" id="loteConfirmar" type="button" disabled>Crear cuentas y enviar</button></div>
         <p id="loteEstado" class="sub" role="status"></p>
         <div id="loteFilas" class="lote-filas"></div>
@@ -931,10 +960,10 @@
   </div>
 </div>
 <script src="/static/vendor/jssip-3.10.1.min.js"></script>
-<script src="/static/admin.js?v=expostem"></script>
+<script src="/static/admin.js?v=continuidad-2"></script>
 <script src="/static/trabajo.js?v=canal-emergencias"></script>
-<script src="/static/emergencias.js?v=expostem"></script>
-<script src="/static/espacios.js?v=expostem"></script>
-<script src="/static/app.js?v=expostem"></script>
+<script src="/static/emergencias.js?v=continuidad-2"></script>
+<script src="/static/espacios.js?v=continuidad-2"></script>
+<script src="/static/app.js?v=continuidad-2"></script>
 </body>
 </html>

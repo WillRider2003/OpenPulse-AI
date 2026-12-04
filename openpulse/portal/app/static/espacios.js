@@ -13,6 +13,7 @@ function iniciarEspacios() {
   }
   $('[data-p="proyectos"]').classList.remove("hidden");
   $("#primerAccesoCard").classList.remove("hidden");
+  $("#inicioPendientes").classList.remove("hidden");
   $$("[data-iniciar-prueba]").forEach(boton => { boton.onclick = abrirPruebaConexion; });
   $("#trabajoMisTareas").onclick = () => seleccionarTrabajo("");
   $("#proyectosLista").onclick = async evento => {
@@ -47,13 +48,34 @@ function iniciarEspacios() {
     }, "#conexionEstado");
   };
   $("#conexionEco").onclick = () => { $("#conexionDialog").close(); marcar("600"); };
-  if (!["#proyectos", "#actas"].includes(location.hash) && typeof S.cfg.extension_administracion !== "undefined") {
-    api("/api/espacios").then(pintarInicio).catch(() => {});
+}
+
+async function cargarInicioTrabajo() {
+  if (!S.yo?.usuario?.sub || S.yo.administrador) return;
+  try { pintarInicio(await api("/api/espacios")); }
+  catch {
+    for (const id of ["#inicioReunion","#inicioTareas","#inicioComunicadosTexto"]) $(id).textContent = "No se pudieron actualizar los datos.";
+    $("#inicioEntrarReunion").classList.add("hidden");
+    $("#inicioPendientes").setAttribute("aria-busy","false");
   }
 }
 
 function pintarInicio(datos) {
   if (datos.inicio_completado) $("#primerAccesoNota").textContent = "Revisión completada. Repite la prueba al cambiar de dispositivo.";
+  if (!Array.isArray(datos.proyectos)) return;
+  const reunion = datos.proyectos.filter(p => !p.archivado && p.sala && new Date(p.reunion) > new Date())
+    .sort((a,b) => a.reunion.localeCompare(b.reunion))[0];
+  const enlace = $("#inicioEntrarReunion");
+  enlace.classList.toggle("hidden", !reunion);
+  if (reunion) enlace.href = reunion.sala;
+  else enlace.removeAttribute("href");
+  $("#inicioReunion").textContent = reunion ? `${reunion.nombre} · ${new Date(reunion.reunion).toLocaleString("es-PE")}` : "Sin reuniones programadas.";
+  const limite = FECHA_TAREA.format(new Date(Date.now()+3*86400000));
+  const tareas = datos.tareas.filter(t => !t.archivado && t.estado === "pendiente" && t.vencimiento && t.vencimiento <= limite);
+  $("#inicioTareas").textContent = tareas.length ? `${tareas.length} vencidas o con vencimiento en los próximos 3 días.` : "Ninguna por vencer en los próximos 3 días.";
+  const sinLeer = (datos.avisos_sin_leer ?? datos.avisos.filter(a => !a.leido).length);
+  $("#inicioComunicadosTexto").textContent = sinLeer ? `${sinLeer} sin leer.` : "Estás al día.";
+  $("#inicioPendientes").setAttribute("aria-busy","false");
 }
 
 async function tareaEspacios(boton, ejecutar, selector = "#trabajoEstado") {
@@ -64,12 +86,12 @@ async function tareaEspacios(boton, ejecutar, selector = "#trabajoEstado") {
   finally { boton.disabled = false; }
 }
 
-async function abrirEspacios() {
+async function abrirEspacios(enlace = null) {
   try {
     TRABAJO.datos = await api("/api/espacios");
     const d = TRABAJO.datos;
     pintarInicio(d);
-    const pendientes = d.tareas.filter(t => t.estado !== "completada");
+    const pendientes = d.tareas.filter(t => t.estado !== "completada" && !t.archivado);
     const hoy = FECHA_TAREA.format(new Date());
     const tresDias = FECHA_TAREA.format(new Date(Date.now() + 3 * 86400000));
     const proximas = pendientes.filter(t => t.vencimiento && t.vencimiento >= hoy && t.vencimiento <= tresDias).length;
@@ -78,14 +100,24 @@ async function abrirEspacios() {
       ["Proyectos", d.proyectos.length, "grid", "b"],
       ["Tareas pendientes", pendientes.length, "check", "g"],
       ["Tareas vencidas", pendientes.filter(t => t.vencimiento && t.vencimiento < hoy).length, "alert", "o"],
-      ["Avisos sin leer", d.avisos.filter(a => !a.leido).length, "mail", "p"],
+      ["Avisos sin leer", (d.avisos_sin_leer ?? d.avisos.filter(a => !a.leido).length), "mail", "p"],
     ]);
     $("#trabajoAvisos").innerHTML = d.avisos.map(aviso => `
       <article class="trabajo-aviso"><div><h3>${esc(aviso.titulo)}</h3><small>${esc(aviso.creado)}</small></div>
         <p>${esc(aviso.mensaje)}</p>
         ${aviso.leido ? "" : `<button class="btn sm" type="button" data-aviso-leido="${esc(aviso.id)}">Marcar leído</button>`}
       </article>`).join("") || '<p class="sub trabajo-vacio">Aún no hay comunicados.</p>';
-    await seleccionarTrabajo(TRABAJO.vista);
+    await seleccionarTrabajo(enlace?.[1] || TRABAJO.vista);
+    if (enlace?.[2]) {
+      const tarea = $(`[data-acuerdo="${enlace[2]}"]`);
+      if (!tarea || TRABAJO.vista !== enlace[1]) {
+        $("#trabajoEstado").textContent = "Ese acuerdo no está disponible para tu cuenta.";
+        return;
+      }
+      $(".trabajo-fuente",tarea).open = true;
+      tarea.scrollIntoView({block:"start"});
+      tarea.focus({preventScroll:true});
+    }
   } catch (error) { $("#trabajoEstado").textContent = error.message; }
 }
 
@@ -104,7 +136,7 @@ async function seleccionarTrabajo(id) {
   $("#proyectosLista").innerHTML = datos.proyectos.map(p => `
     <article class="trabajo-proyecto">
       <button class="btn" type="button" data-proyecto="${esc(p.id)}" aria-pressed="${p.id === TRABAJO.vista}">${icon("grid")}${esc(p.nombre)}</button>
-      ${p.descripcion ? `<p>${esc(p.descripcion)}</p>` : ""}
+      ${p.archivado ? `<p>Archivado</p>` : p.descripcion ? `<p>${esc(p.descripcion)}</p>` : ""}
       <div class="trabajo-enlaces">
         ${p.sala ? `<a class="link" href="${esc(p.sala)}" target="_blank" rel="noopener">Chat y reunión</a>` : ""}
         ${p.documentos ? `<a class="link" href="${esc(p.documentos)}" target="_blank" rel="noopener">Documentos</a>` : ""}
@@ -124,17 +156,27 @@ function pintarTareas(vista) {
   const fecha = FECHA_TAREA.format(new Date());
   const yo = S.yo.usuario.sub;
   $("#trabajoTareas").innerHTML = vista.tareas.map(t => {
-    const editar = vista.miembros.length && t.autor === yo;
-    const completar = [t.responsable,t.autor].includes(yo) && t.responsable;
+    const gestionar = t.autor === yo || t.responsable_proyecto === yo;
+    const editar = !t.archivado && vista.miembros.length && gestionar;
+    const completar = !t.archivado && (gestionar || t.responsable === yo) && t.responsable;
+    const cambios = (vista.historial || []).filter(h => h.tarea === t.id);
+    const nombreResponsable = sub => vista.miembros.find(m => m.sub === sub)?.nombre || (sub ? "Integrante anterior" : "Sin asignar");
+    const cambioTexto = (campo,valores) => {
+      if (campo === "responsable") return `Responsable: ${valores.map(nombreResponsable).join(" → ")}`;
+      if (campo === "vencimiento") return `Fecha: ${valores.map(v=>v||"Sin fecha").join(" → ")}`;
+      return `Estado: ${valores.join(" → ")}`;
+    };
     const vencida = t.vencimiento && t.vencimiento < fecha && t.estado !== "completada";
     const siguiente = t.estado === "completada" ? "pendiente" : "completada";
-    return `<article class="trabajo-tarea">
+    return `<article class="trabajo-tarea" tabindex="-1" data-acuerdo="${t.id}">
       <header><h3>${esc(t.accion)}</h3><span class="pill ${vencida ? "caido" : t.estado === "completada" ? "ok" : "wait"}">${vencida ? "Vencida" : t.estado === "completada" ? "Completada" : t.responsable ? "Pendiente" : "Sin asignar"}</span></header>
       <p class="sub">${esc(t.proyecto_nombre)} · ${esc(t.asignada_a || "Sin responsable")}${t.vencimiento ? " · " + esc(t.vencimiento) : ""}</p>
       <details class="trabajo-fuente"><summary>Fuente · ${esc(t.titulo)}</summary>
         ${t.cita ? `<blockquote>${esc(t.cita)}</blockquote>` : '<p class="sub">El acta no incluye una cita para este acuerdo.</p>'}
-        <button class="btn sm" type="button" data-audio-acta="${esc(t.acta)}" data-marca="${esc(t.marca_s ?? "")}">${icon("mic")}Escuchar tramo</button>
+        <button class="btn sm" type="button" data-audio-acta="${esc(t.acta)}" data-marca="${esc(t.marca_s ?? "")}">${icon("mic")}Escuchar ${t.marca_s != null ? `${Math.floor(t.marca_s/60)}:${String(Math.floor(t.marca_s)%60).padStart(2,"0")}` : "audio"}</button>
       </details>
+      ${cambios.length ? `<details class="trabajo-fuente"><summary>Historial (${cambios.length})</summary><ul>
+        ${cambios.map(h => `<li>${esc(h.fecha)} UTC · ${esc(h.actor)} · ${esc(Object.entries(h.cambio).map(([c,v])=>cambioTexto(c,v)).join(" · "))}</li>`).join("")}</ul></details>` : ""}
       ${editar ? `<form data-tarea-form="${t.id}" class="trabajo-form-doble trabajo-asignacion">
         <label>Responsable<select class="in" name="responsable"><option value="">Sin asignar</option>${vista.miembros.map(m => `<option value="${esc(m.sub)}" ${m.sub === t.responsable ? "selected" : ""}>${esc(m.nombre || m.usuario)}</option>`).join("")}</select></label>
         <label>Vencimiento<input class="in" type="date" name="vencimiento" value="${esc(t.vencimiento || "")}"></label>
@@ -213,83 +255,134 @@ async function probarDispositivo(boton) {
 }
 
 function prepararLote() {
-  const modal = $("#loteDialog"), entrada = $("#loteTexto");
-  let vista = null;
+  const modal = $("#loteDialog"), entrada = $("#loteTexto"), filas = $("#loteFilas"), confirmar = $("#loteConfirmar");
+  const nombres = {nombres:"Nombres", apellidos:"Apellidos", correo:"Correo"};
+  const estados = {lista:"Lista", invalida:"Inválida", duplicada:"Duplicada", revisar:"Revisar", enviada:"Aceptada por SMTP", pendiente:"Envío pendiente"};
+  let vista = null, formato = "texto", editada = false;
+
+  function reiniciar(nuevoFormato) {
+    vista = null;
+    formato = nuevoFormato;
+    editada = false;
+    confirmar.disabled = true;
+    filas.replaceChildren();
+    $("#loteEstado").textContent = "";
+  }
   $("#adminAbrirLote").onclick = () => modal.showModal();
-  entrada.oninput = () => { vista = null; $("#loteConfirmar").disabled = true; };
+  entrada.oninput = () => reiniciar(formato);
   $("#loteArchivo").onchange = async evento => {
     const archivo = evento.currentTarget.files[0];
     if (!archivo) return;
     if (archivo.size > 40000) { $("#loteEstado").textContent = "El archivo supera el tamaño permitido."; return; }
-    entrada.value = (await archivo.text()).slice(0,10000);
-    entrada.oninput();
+    const texto = await archivo.text();
+    if (texto.length > 15000) { $("#loteEstado").textContent = "La lista supera el límite de caracteres."; return; }
+    entrada.value = texto;
+    reiniciar(archivo.name.toLowerCase().endsWith(".csv") ? "csv" : "texto");
   };
-  const estados = {lista:"Lista", invalida:"Inválida", duplicada:"Duplicada", revisar:"Revisar", enviada:"Envío aceptado", pendiente:"Envío pendiente"};
-  function mostrar(filas) {
-    $("#loteFilas").innerHTML = filas.map(f => `<article class="lote-fila">
-      <b>${f.fila}. ${esc(f.usuario || f.nombre || "Fila por corregir")}</b><span class="pill ${["lista","enviada"].includes(f.estado) ? "ok" : "wait"}">${estados[f.estado]}</span>
-      ${f.correo ? `<small>${esc(f.correo)}</small>` : ""}
-      ${f.detalle ? `<p>${esc(f.detalle)}</p>` : ""}
-    </article>`).join("");
+  function mostrar(resultado, editable) {
+    filas.innerHTML = resultado.map(f => `<article class="lote-fila" data-fila="${f.fila}">
+      <b>Fila ${f.fila}${f.usuario ? ` · ${esc(f.usuario)}` : ""}</b>
+      <span class="pill ${["lista","enviada"].includes(f.estado) ? "ok" : "wait"}">${estados[f.estado]}</span>
+      ${f.usuario_base && f.usuario !== f.usuario_base ? `<small>El usuario ${esc(f.usuario_base)} ya está ocupado. Se propone ${esc(f.usuario)}.</small>` : ""}
+      ${editable ? `<div class="lote-edicion">${Object.entries(nombres).map(([campo, etiqueta]) => `<label>${etiqueta}
+        <input class="in" data-dato="${campo}" value="${esc(f[campo] || "")}" ${f.errores?.[campo] ? 'aria-invalid="true"' : ""} maxlength="${campo === "correo" ? 400 : 300}">
+        ${f.errores?.[campo] ? `<small class="lote-error">${esc(f.errores[campo])}</small>` : ""}</label>`).join("")}</div>`
+        : f.correo ? `<small>${esc(f.correo)}</small>` : ""}
+      ${f.detalle ? `<p>${esc(f.detalle)}</p>` : ""}</article>`).join("");
   }
+  filas.oninput = () => {
+    editada = true;
+    confirmar.disabled = true;
+    $("#loteEstado").textContent = "Vuelve a revisar para confirmar los cambios.";
+  };
   $("#loteRevisar").onclick = evento => tareaEspacios(evento.currentTarget, async () => {
-    const texto = entrada.value;
-    const r = await mutarCuenta("/api/admin/usuarios/invitaciones/lote", "POST", {texto});
-    if (texto !== entrada.value) return;
-    vista = {texto, usuarios:Object.fromEntries(r.filas.filter(f => f.estado === "lista").map(f => [f.fila,f.usuario]))};
+    const datos = editada ? {filas:$$("[data-fila]", filas).map(f => ({
+      fila:Number(f.dataset.fila), ...Object.fromEntries($$("[data-dato]", f).map(c => [c.dataset.dato,c.value]))
+    }))} : {texto:entrada.value,formato};
+    const r = await mutarCuenta("/api/admin/usuarios/invitaciones/lote", "POST", datos);
+    vista = {datos, usuarios:Object.fromEntries(r.filas.filter(f => f.estado === "lista").map(f => [f.fila,f.usuario]))};
     const listas = Object.keys(vista.usuarios).length;
-    $("#loteConfirmar").disabled = listas === 0;
+    confirmar.disabled = listas === 0;
     $("#loteEstado").textContent = `${listas} de ${r.filas.length} filas listas para confirmar.`;
-    mostrar(r.filas);
+    mostrar(r.filas, true);
   }, "#loteEstado");
-  $("#loteConfirmar").onclick = async evento => {
-    const boton = evento.currentTarget;
-    if (!vista || !(await dialogo({titulo:"Confirmar lote", texto:`Se crearán hasta ${Object.keys(vista.usuarios).length} cuentas y se enviará una invitación individual por correo.`, aceptar:"Enviar invitaciones"}))) return;
-    const datos = vista;
-    vista = null;
-    await tareaEspacios(boton, async () => {
-      const r = await mutarCuenta("/api/admin/usuarios/invitaciones/lote", "POST", {...datos, confirmar:true});
-      mostrar(r.filas);
-      $("#loteEstado").textContent = `${r.filas.filter(f => ["enviada","pendiente"].includes(f.estado)).length} cuentas creadas. Revisa los estados por fila en el resultado.`;
+  confirmar.onclick = async () => {
+    if (!vista || confirmar.disabled) return;
+    if (!(await dialogo({titulo:"Confirmar lote", texto:`Se crearán hasta ${Object.keys(vista.usuarios).length} cuentas válidas.`, aceptar:"Enviar invitaciones"}))) return;
+    await tareaEspacios(confirmar, async () => {
+      const r = await mutarCuenta("/api/admin/usuarios/invitaciones/lote", "POST", {...vista.datos, usuarios:vista.usuarios, confirmar:true});
+      mostrar(r.filas, false);
+      vista = null;
+      editada = false;
+      $("#loteEstado").textContent = `${r.filas.filter(f => ["enviada","pendiente"].includes(f.estado)).length} cuentas creadas. Consulta el resultado de cada fila.`;
       cargarUsuariosAdmin(1).catch(() => {});
     }, "#loteEstado");
-    boton.disabled = true;
+    confirmar.disabled = !vista;
   };
 }
+
+const GESTION_VISTAS = {
+  personas:{titulo:"Directorio y telefonía", panel:"#gestionPersonas", filtros:[["todos","Todos"],["con","Con extensión web"],["sin","Sin extensión web"]]},
+  proyectos:{titulo:"Proyectos", panel:"#gestionProyectos", accion:"Nuevo proyecto", filtros:[["activos","Activos"],["archivados","Archivados"],["todos","Todos"]]},
+  avisos:{titulo:"Comunicados", panel:"#equipoAvisosHistorial", accion:"Nuevo comunicado", filtros:[["todos","Todos"],["pendientes","En cola"],["errores","Requieren revisión"]]},
+  calidad:{titulo:"Calidad por llamada", panel:"#equipoCalidad"},
+};
 
 async function cargarEquiposAdmin() {
   const [datos, diagnostico] = await Promise.all([api("/api/admin/equipos"), api("/api/admin/equipos/diagnosticos")]);
   GESTION_EQUIPOS.datos = datos;
   const selector = $("#equipoPersona").elements.sub;
-  const seleccion = selector.value;
-  selector.innerHTML = '<option value="">Selecciona un integrante</option>' + datos.personas.map(p => `<option value="${esc(p.id)}">${esc(p.nombre || p.usuario)}</option>`).join("");
-  selector.value = seleccion;
-  const marcados = new Set($$("#proyectoIntegrantes input:checked").map(c => c.value));
-  $("#proyectoIntegrantes").innerHTML = datos.personas.map(p => `<label class="trabajo-check"><input type="checkbox" name="miembros" value="${esc(p.id)}" ${marcados.has(p.id) ? "checked" : ""}> ${esc(p.nombre || p.usuario)}</label>`).join("")
-    || '<p class="sub">Aún no hay integrantes activos.</p>';
-  const segmento = $("#equipoAviso").elements.proyecto, anterior = segmento.value;
-  segmento.innerHTML = '<option value="">Todos los miembros activos</option>' + datos.proyectos.map(p => `<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join("");
-  segmento.value = anterior;
+  selector.innerHTML = datos.personas.map(p => `<option value="${esc(p.id)}">${esc(p.nombre || p.usuario)}</option>`).join("");
+  $("#equipoAviso").elements.proyecto.innerHTML = '<option value="">Todos los miembros activos</option>' + datos.proyectos.filter(p => !p.archivado).map(p => `<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join("");
   $("#equipoAviso").elements.email.disabled = !datos.smtp;
-  $("#equipoSMTP").textContent = datos.smtp ? "SMTP de comunicados disponible." : "Publicación en el portal. SMTP de comunicados sin configurar.";
-  pintarFichaEquipo();
-  $("#equipoAvisosHistorial").innerHTML = datos.avisos.map(a => `<article class="trabajo-aviso"><h3>${esc(a.titulo)}</h3>
-    <small>${a.total} destinatarios · ${a.email ? a.aceptados + " aceptados por SMTP · " + a.pendientes + " pendientes" : "Publicado en el portal"}</small></article>`).join("");
-  const ultima = diagnostico.filas[0];
+  $("#equipoSMTP").textContent = datos.smtp ? "SMTP de comunicados disponible." : "Disponible para publicar en el portal.";
   pintarIndicadores("#gestionIndicadores", [
     ["Integrantes activos", datos.personas.length, "users", "b"],
-    ["Proyectos", datos.proyectos.length, "grid", "p"],
-    ["Comunicados recientes", datos.avisos.length, "mail", "o"],
+    ["Proyectos activos", datos.proyectos.filter(p => !p.archivado).length, "grid", "p"],
+    ["Correos por revisar", datos.avisos.reduce((s,a) => s+(a.errores || 0)+(a.inciertos || 0),0), "mail", "o"],
     ["Llamadas con muestra", diagnostico.filas.length, "pulse", "g"],
   ]);
-  const fichaCalidad = f => `<div class="trabajo-muestra"><b>${esc(f.referencia)}</b>
-    <time>${esc(new Date(f.fecha).toLocaleString("es-PE"))}</time>
-    <span>Jitter ${f.jitter_ms ?? "—"} ms</span><span>Pérdida ${f.perdida_pct} %</span>
-    <span>RTT ${f.rtt_ms ?? "—"} ms</span><small>${f.muestras} muestras</small></div>`;
-  $("#equipoCalidad").innerHTML = ultima ? `<p class="sub">${esc(diagnostico.fuente)}</p>${fichaCalidad(ultima)}
-    ${diagnostico.filas.length > 1 ? `<details class="trabajo-fuente"><summary>Mediciones anteriores (${diagnostico.filas.length - 1})</summary>
-    <div class="trabajo-mediciones">${diagnostico.filas.slice(1).map(fichaCalidad).join("")}</div></details>` : ""}`
-    : '<p class="sub trabajo-vacio">Las mediciones aparecerán al completar una llamada WebRTC que tenga muestras RTP.</p>';
+  $("#equipoCalidad").innerHTML = diagnostico.filas.length ? `<p class="sub">${esc(diagnostico.fuente)}</p><div class="trabajo-mediciones">
+    ${diagnostico.filas.map(f => `<div class="trabajo-muestra"><b>${esc(f.referencia)}</b>
+      <time>${esc(new Date(f.fecha).toLocaleString("es-PE"))}</time><span>Jitter ${f.jitter_ms ?? "—"} ms</span>
+      <span>Pérdida ${f.perdida_pct} %</span><span>RTT ${f.rtt_ms ?? "—"} ms</span><small>${f.muestras} muestras</small></div>`).join("")}</div>`
+    : '<p class="sub trabajo-vacio">Las mediciones aparecerán después de una llamada con muestras RTP.</p>';
+  vistaGestion(GESTION_EQUIPOS.vista || "personas");
+}
+
+function vistaGestion(vista) {
+  const previa = GESTION_EQUIPOS.vista;
+  GESTION_EQUIPOS.vista = vista;
+  const v = GESTION_VISTAS[vista], estado = $("#gestionFiltro");
+  $("#gestionListaTitulo").textContent = v.titulo;
+  $("#gestionAccion").classList.toggle("hidden", !v.accion);
+  $("#gestionAccion").textContent = v.accion || "";
+  $("#gestionFiltros").classList.toggle("hidden", !v.filtros);
+  $$("[data-gestion-vista]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.gestionVista === vista)));
+  Object.values(GESTION_VISTAS).forEach(x => $(x.panel).classList.toggle("hidden", x !== v));
+  if (vista !== previa && v.filtros) {
+    $("#gestionBuscar").value = "";
+    estado.innerHTML = v.filtros.map(([valor,texto]) => `<option value="${valor}">${texto}</option>`).join("");
+  }
+  pintarListaGestion();
+}
+
+function pintarListaGestion() {
+  const datos = GESTION_EQUIPOS.datos, vista = GESTION_EQUIPOS.vista;
+  if (!datos || vista === "calidad") return;
+  const filtro = $("#gestionFiltro").value, buscar = norm($("#gestionBuscar").value);
+  const coincide = (...txt) => !buscar || norm(txt.filter(Boolean).join(" ")).includes(buscar);
+  const fila = (nombre, detalle, id, accion) => `<article class="gestion-fila"><div><h3>${esc(nombre)}</h3><p>${esc(detalle)}</p></div><button type="button" class="btn sm" data-gestion-id="${esc(id)}">${accion}</button></article>`;
+  const personas = datos.personas.filter(p => coincide(p.nombre,p.usuario,p.ficha?.equipo) &&
+    (filtro === "todos" || Boolean(p.ficha?.telefono) === (filtro === "con")));
+  const proyectos = datos.proyectos.filter(p => coincide(p.nombre,p.descripcion) &&
+    (filtro === "todos" || Boolean(p.archivado) === (filtro === "archivados")));
+  const avisos = datos.avisos.filter(a => coincide(a.titulo) &&
+    (filtro === "todos" || (filtro === "pendientes" ? a.pendientes : (a.errores || a.inciertos))));
+  const html = vista === "personas" ? personas.map(p => fila(p.nombre || p.usuario,[p.usuario,p.ficha?.equipo,p.ficha?.telefono && p.ficha.extension].filter(Boolean).join(" · "),p.id,"Editar"))
+    : vista === "proyectos" ? proyectos.map(p => fila(p.nombre,p.archivado ? "Archivado" : p.descripcion || "Activo",p.id,"Gestionar"))
+    : avisos.map(a => fila(a.titulo,a.email ? `${a.aceptados} aceptados · ${a.pendientes} en cola · ${(a.errores || 0)+(a.inciertos || 0)} por revisar` : `${a.total} destinatarios · ${a.leidos || 0} leídos`,a.id,"Ver detalle"));
+  $(GESTION_VISTAS[vista].panel).innerHTML = html.join("") || '<p class="sub trabajo-vacio">No hay resultados para estos filtros.</p>';
 }
 
 function pintarFichaEquipo() {
@@ -301,46 +394,189 @@ function pintarFichaEquipo() {
   $("#equipoExtension").textContent = ficha?.extension ? `Extensión ${ficha.extension}${ficha.telefono ? " · habilitada" : " · deshabilitada"}` : "Sin extensión web nueva.";
 }
 
+function actualizarSelectProyecto() {
+  const form = $("#equipoProyecto"), seleccion = new Set(new FormData(form).getAll("miembros"));
+  const opcion = '<option value="">Selecciona un integrante</option>' + GESTION_EQUIPOS.datos.personas.filter(p => seleccion.has(p.id)).map(p =>
+    `<option value="${esc(p.id)}">${esc(p.nombre || p.usuario)}</option>`).join("");
+  for (const campo of [form.elements.responsable,form.elements.reasignar]) {
+    const previa = campo.value;
+    campo.innerHTML = opcion;
+    if (seleccion.has(previa)) campo.value = previa;
+  }
+}
+
+function reiniciarImpactoProyecto() {
+  GESTION_EQUIPOS.previa = null;
+  $("#gestionImpacto").replaceChildren();
+  $("#gestionImpacto").classList.add("hidden");
+  $("#gestionCampoReasignar").classList.add("hidden");
+  $("#equipoProyecto").elements.reasignar.required = false;
+  $("#gestionGuardarProyecto").textContent = GESTION_EQUIPOS.proyecto ? "Revisar cambios" : "Crear proyecto";
+}
+
+async function abrirEdicionProyecto(id) {
+  const p = id ? await api("/api/admin/equipos/proyectos/" + encodeURIComponent(id)) : null;
+  GESTION_EQUIPOS.proyecto = p;
+  const form = $("#equipoProyecto"), f = form.elements;
+  form.reset();
+  for (const campo of ["nombre","descripcion","sala","documentos"]) f[campo].value = p?.[campo] || "";
+  if (p?.reunion) {
+    const fecha = new Date(p.reunion);
+    f.reunion.value = new Date(fecha.getTime() - fecha.getTimezoneOffset()*60000).toISOString().slice(0,16);
+  }
+  f.archivado.checked = Boolean(p?.archivado);
+  $("#gestionCampoArchivo").classList.toggle("hidden", !p);
+  const miembros = new Set(p?.miembros.map(m => m.sub) || []);
+  $("#proyectoIntegrantes").innerHTML = GESTION_EQUIPOS.datos.personas.map(persona => `<label class="trabajo-check"><input type="checkbox" name="miembros" value="${esc(persona.id)}" ${miembros.has(persona.id) ? "checked" : ""}> ${esc(persona.nombre || persona.usuario)}</label>`).join("");
+  actualizarSelectProyecto();
+  f.responsable.value = p?.responsable || "";
+  reiniciarImpactoProyecto();
+  $("#gestionProyectoTitulo").textContent = p ? "Gestionar proyecto" : "Nuevo proyecto";
+  $("#gestionProyectoEstado").textContent = "";
+  $("#equipoProyectoDialog").showModal();
+}
+
+function mostrarImpactoProyecto(previa) {
+  const bloque = $("#gestionImpacto");
+  bloque.classList.remove("hidden");
+  bloque.innerHTML = `<h3>Revisa los cambios</h3><p>${previa.retirados.length === 1 ? "1 integrante por retirar" : previa.retirados.length + " integrantes por retirar"} · ${previa.tareas.length === 1 ? "1 tarea por reasignar" : previa.tareas.length + " tareas por reasignar"}.</p>
+    ${previa.tareas.length ? `<ul>${previa.tareas.map(t => `<li>${esc(t.accion)} · ${esc(t.nombre || "Sin nombre")}</li>`).join("")}</ul>` : ""}
+    ${previa.retirados.map(m => `<div class="gestion-verificar"><span>${esc(m.nombre)}</span><button type="button" class="btn sm" data-permisos-sub="${esc(m.sub)}">Comprobar Talk y archivos</button><p class="sub" role="status"></p></div>`).join("")}`;
+  $("#gestionCampoReasignar").classList.toggle("hidden", !previa.tareas.length);
+  $("#equipoProyecto").elements.reasignar.required = Boolean(previa.tareas.length);
+  $("#gestionGuardarProyecto").textContent = "Aplicar cambios";
+}
+
+async function abrirDetalleEnvio(id) {
+  const r = await api("/api/admin/equipos/avisos/" + encodeURIComponent(id));
+  const estados = {solo_portal:"Solo portal",pendiente:"En cola",procesando:"En curso",aceptado:"Aceptado por SMTP",
+    error:"Fallido",incierto:"Resultado incierto",sin_correo:"Sin correo verificado"};
+  $("#gestionEnvioDetalle").innerHTML = `<h3>${esc(r.titulo)}</h3><p>${r.total} destinatarios · ${r.leidos} leyeron el aviso en el portal.</p>
+    <ul class="gestion-envios">${r.destinatarios.map(d => `<li>${esc(d.correo || "Destinatario del portal")} · ${estados[d.estado]} · ${d.intentos} intentos</li>`).join("")}</ul>
+    ${r.errores ? `<button type="button" class="btn sm" data-reintentar="${esc(id)}">Reintentar fallidos</button>` : ""}
+    ${r.inciertos ? `<button type="button" class="btn sm" data-reintentar="${esc(id)}" data-inciertos="true">Reintentar también los inciertos</button>` : ""}
+    <button type="button" class="btn sm" data-refrescar-envio="${esc(id)}">Actualizar estado</button><p class="sub" id="gestionDetalleEstado" role="status"></p>`;
+  if (!$("#equipoEnvioDialog").open) $("#equipoEnvioDialog").showModal();
+}
+
 function prepararGestionEquipos() {
+  $$("[data-gestion-vista]").forEach(b => b.onclick = () => vistaGestion(b.dataset.gestionVista));
+  $("#gestionBuscar").oninput = pintarListaGestion;
+  $("#gestionFiltro").onchange = pintarListaGestion;
+  $("#gestionAccion").onclick = () => {
+    if (GESTION_EQUIPOS.vista === "proyectos") abrirEdicionProyecto(null);
+    if (GESTION_EQUIPOS.vista === "avisos") $("#equipoAvisoDialog").showModal();
+  };
+  $("#gestionPersonas").onclick = e => {
+    const b = e.target.closest("[data-gestion-id]");
+    if (!b) return;
+    $("#equipoPersona").elements.sub.value = b.dataset.gestionId;
+    pintarFichaEquipo();
+    $("#equipoPersonaDialog").showModal();
+  };
+  $("#gestionProyectos").onclick = e => {
+    const b = e.target.closest("[data-gestion-id]");
+    if (b) tareaAdmin(b, () => abrirEdicionProyecto(b.dataset.gestionId));
+  };
+  $("#equipoAvisosHistorial").onclick = e => {
+    const b = e.target.closest("[data-gestion-id]");
+    if (b) tareaAdmin(b, () => abrirDetalleEnvio(b.dataset.gestionId));
+  };
+  $("#gestionEnvioDetalle").onclick = async e => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.inciertos && !(await dialogo({titulo:"Reintentar envíos inciertos",
+      texto:"El servidor pudo aceptar alguno de estos correos. Reenviarlos puede producir duplicados.", aceptar:"Reintentar"}))) return;
+    const id = b.dataset.reintentar || b.dataset.refrescarEnvio;
+    await tareaEspacios(b, async () => {
+      if (b.dataset.reintentar) await mutarCuenta(`/api/admin/equipos/avisos/${id}/reintentar`,"POST",{incluir_inciertos:Boolean(b.dataset.inciertos)});
+      await abrirDetalleEnvio(id);
+      await cargarEquiposAdmin();
+    }, "#gestionDetalleEstado");
+  };
   const persona = $("#equipoPersona");
   persona.elements.sub.onchange = pintarFichaEquipo;
-  persona.onsubmit = evento => {
-    evento.preventDefault();
+  persona.onsubmit = e => {
+    e.preventDefault();
     const f = persona.elements;
-    tareaAdmin(evento.submitter, async () => {
+    tareaAdmin(e.submitter, async () => {
       const r = await mutarCuenta("/api/admin/equipos/personas/" + f.sub.value, "PUT",
                                  {equipo:f.equipo.value,funcion:f.funcion.value,telefono:f.telefono.checked});
+      $("#equipoPersonaDialog").close();
       await cargarEquiposAdmin();
       avisoAdmin(r.telefono ? `Ficha guardada. Extensión ${r.extension}.` : "Ficha guardada.");
     });
   };
-  $("#equipoProyecto").onsubmit = evento => {
-    evento.preventDefault();
-    const form = evento.currentTarget, datos = new FormData(form);
-    tareaAdmin(evento.submitter, async () => {
-      await mutarCuenta("/api/admin/equipos/proyectos", "POST",
-                       {...Object.fromEntries(datos), miembros:datos.getAll("miembros")});
-      form.reset();
-      await cargarEquiposAdmin();
-      avisoAdmin("Proyecto creado.");
-    });
+  const proyecto = $("#equipoProyecto");
+  proyecto.oninput = e => {
+    if (e.target.name === "reasignar") return;
+    if (e.target.name === "miembros") actualizarSelectProyecto();
+    if (GESTION_EQUIPOS.previa || !$("#gestionImpacto").classList.contains("hidden")) reiniciarImpactoProyecto();
   };
-  $("#equipoAviso").onsubmit = evento => {
-    evento.preventDefault();
-    const form = evento.currentTarget, f = form.elements;
-    tareaAdmin(evento.submitter, async () => {
+  $("#gestionImpacto").onclick = async e => {
+    const b = e.target.closest("[data-permisos-sub]");
+    if (!b) return;
+    const estado = $("p",b.parentElement);
+    b.disabled = true;
+    try {
+      const r = await api(`/api/admin/equipos/proyectos/${GESTION_EQUIPOS.proyecto.id}/permisos/${b.dataset.permisosSub}`);
+      const etiquetas = {directo_visible:"acceso directo visible",sin_directo_visible:"sin acceso directo visible",
+        requiere_revision:"revisar con el propietario",sin_enlace:"sin enlace asignado"};
+      estado.textContent = `Talk: ${etiquetas[r.talk]}. Archivos: ${etiquetas[r.archivos]}. Revisa también grupos y enlaces compartidos. Portal: ${r.portal ? "integrante" : "sin acceso al proyecto"}.`;
+    } catch (error) { estado.textContent = error.message; }
+    finally { b.disabled = false; }
+  };
+  proyecto.onsubmit = e => {
+    e.preventDefault();
+    const f = proyecto.elements, miembros = new FormData(proyecto).getAll("miembros");
+    const previo = GESTION_EQUIPOS.proyecto;
+    const campos = {nombre:f.nombre.value,descripcion:f.descripcion.value,sala:f.sala.value,
+      documentos:f.documentos.value, miembros, responsable:f.responsable.value || null,
+      reunion:f.reunion.value ? new Date(f.reunion.value).toISOString() : null};
+    tareaEspacios(e.submitter, async () => {
+      if (!miembros.length) throw Error("Selecciona al menos un integrante.");
+      let retirados = [];
+      if (previo) {
+        const ruta = "/api/admin/equipos/proyectos/" + previo.id;
+        const confirmar = Boolean(GESTION_EQUIPOS.previa);
+        const resultado = await mutarCuenta(ruta,"PUT",{...campos,archivado:f.archivado.checked,version:previo.version,confirmar,reasignar:f.reasignar.value || null});
+        if (!confirmar) {
+          GESTION_EQUIPOS.previa = resultado;
+          mostrarImpactoProyecto(resultado);
+          return;
+        }
+        retirados = resultado.retirados || [];
+        GESTION_EQUIPOS.proyecto = {...previo, version:resultado.version};
+      } else await mutarCuenta("/api/admin/equipos/proyectos","POST",campos);
+      if (retirados.length) {
+        reiniciarImpactoProyecto();
+        mostrarImpactoProyecto({retirados,tareas:[]});
+        $("#gestionGuardarProyecto").textContent = "Revisar cambios";
+        $("#gestionProyectoEstado").textContent = "Proyecto actualizado. Puedes comprobar los accesos externos de las personas retiradas.";
+      } else {
+        $("#equipoProyectoDialog").close();
+      }
+      await cargarEquiposAdmin();
+      avisoAdmin(previo ? "Proyecto actualizado." : "Proyecto creado.");
+    }, "#gestionProyectoEstado");
+  };
+  $("#equipoAviso").onsubmit = e => {
+    e.preventDefault();
+    const form = e.currentTarget, f = form.elements;
+    tareaEspacios(e.submitter, async () => {
       const campos = {proyecto:f.proyecto.value || null,titulo:f.titulo.value,mensaje:f.mensaje.value,email:f.email.checked};
       const firma = JSON.stringify(campos);
       const id = GESTION_EQUIPOS.comunicado?.firma === firma ? GESTION_EQUIPOS.comunicado.id : idChat();
-      GESTION_EQUIPOS.comunicado = {firma, id};
-      const previa = await mutarCuenta("/api/admin/equipos/avisos", "POST", {id,...campos});
-      const primeras = previa.destinos.slice(0,5).join(", ") + (previa.destinos.length > 5 ? ", entre otros" : "");
-      if (!(await dialogo({titulo:"Publicar comunicado", aceptar:"Publicar", texto:
-        `${previa.destinos.length} integrantes recibirán el aviso en el portal: ${primeras}.${campos.email ? " También se intentará el envío por correo." : ""}`}))) return;
-      const r = await mutarCuenta("/api/admin/equipos/avisos", "POST", {id,...campos,confirmar:true});
-      if (!r.pendientes) form.reset();
+      GESTION_EQUIPOS.comunicado = {firma,id};
+      const previa = await mutarCuenta("/api/admin/equipos/avisos","POST",{id,...campos});
+      if (!(await dialogo({titulo:"Confirmar destinatarios", aceptar:"Publicar",
+        texto:`${previa.destinos.length} integrantes recibirán el aviso en el portal. ${campos.email ? previa.con_correo + " tienen correo verificado para el envío." : ""}\\n\\n${previa.destinos.join(", ")}`}))) return;
+      const r = await mutarCuenta("/api/admin/equipos/avisos","POST",{id,...campos,revision:previa.revision,confirmar:true});
+      GESTION_EQUIPOS.comunicado = null;
+      form.reset();
+      $("#equipoAvisoDialog").close();
       await cargarEquiposAdmin();
-      avisoAdmin(r.pendientes ? "Publicado en el portal. Quedaron envíos por reintentar con el mismo formulario." : "Comunicado publicado.");
-    });
+      avisoAdmin(r.pendientes ? "Comunicado publicado. Puedes seguir los correos desde el historial." : "Comunicado publicado.");
+    }, "#gestionAvisoEstado");
   };
 }

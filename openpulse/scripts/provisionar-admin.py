@@ -15,8 +15,12 @@ RAIZ = Path(__file__).resolve().parents[1]
 CLIENTE = "portal-gestion"
 
 
-def provisionar(proyecto, entrada):
-    base = ["docker", "compose", "-p", proyecto, "exec", "-T", "keycloak"]
+def provisionar(proyecto, entrada, compartir=False):
+    base = ["docker", "compose", "-p", proyecto]
+    if compartir:
+        base += ["--env-file", ".env.compartir", "-f", "docker-compose.yml", "-f", "compose.compartir.yml"]
+    base += ["exec", "-T", "keycloak"]
+    archivo_admin = ".env.admin.compartir" if compartir else ".env.admin"
     temporal = "/tmp/openpulse-admin-" + secrets.token_hex(12)
     config = temporal + "/kcadm.config"
 
@@ -45,7 +49,7 @@ def provisionar(proyecto, entrada):
         usuarios = [item for item in candidatos if item["username"] == "admin"]
         if usuarios:
             usuario = json.loads(kc("get", f"users/{usuarios[0]['id']}"))
-            archivo = RAIZ / ".env.admin"
+            archivo = RAIZ / archivo_admin
             vinculado = archivo.exists() and f"OPENPULSE_ADMIN_SUB={usuario['id']}" in archivo.read_text().splitlines()
             pendiente = (usuario.get("firstName") == "Administración" and usuario.get("lastName") == "OpenPulse"
                          and {"UPDATE_PASSWORD", "CONFIGURE_TOTP"} <= set(usuario.get("requiredActions", [])))
@@ -89,7 +93,7 @@ def provisionar(proyecto, entrada):
             ruta = Path(archivo.name)
             archivo.write(f"OPENPULSE_ADMIN_SUB={usuario['id']}\nOPENPULSE_ADMIN_CLIENT_SECRET={secreto}\n")
         try:
-            os.replace(ruta, RAIZ / ".env.admin")
+            os.replace(ruta, RAIZ / archivo_admin)
         finally:
             ruta.unlink(missing_ok=True)
         print("Cuenta administradora y cliente privado configurados.")
@@ -102,11 +106,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", required=True)
     parser.add_argument("--password-stdin", action="store_true")
+    parser.add_argument("--compartir", action="store_true")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", args.project):
         parser.error("Proyecto Compose inválido.")
     try:
-        provisionar(args.project, args.password_stdin)
+        provisionar(args.project, args.password_stdin, args.compartir)
     except (OSError, RuntimeError, ValueError, KeyError, subprocess.TimeoutExpired) as exc:
         print("No se completó el alta administrativa:", exc, file=sys.stderr)
         sys.exit(1)

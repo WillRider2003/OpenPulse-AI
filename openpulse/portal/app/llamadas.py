@@ -17,6 +17,7 @@ ARCHIVO = Path(os.environ.get("PORTAL_DATA_DIR", "/var/lib/openpulse")) / "llama
 class CalidadWebRTC(BaseModel):
     model_config = ConfigDict(extra="forbid")
     muestras: int = Field(ge=1, le=50000)
+    audio_recibido: bool | None = None
     paquetes: int = Field(ge=1, le=100000000)
     jitter_ms: float | None = Field(default=None, ge=0, le=10000)
     perdida_pct: float = Field(ge=0, le=100)

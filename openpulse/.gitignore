@@ -7,3 +7,9 @@ caddy/caddy_root_ca.crt
 /.env.chat
 /.env.admin
 /.env.correo
+
+/.env.compartir
+/.env.admin.compartir
+/.env.chat.compartir
+/.env.correo.compartir
+/asterisk/conf/generado-compartir/

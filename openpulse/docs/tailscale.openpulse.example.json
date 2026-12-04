@@ -1,0 +1,22 @@
+{
+  "groups": {
+    "group:openpulse-usuarios": ["usuario@example.org"]
+  },
+  "tagOwners": {
+    "tag:openpulse": ["autogroup:admin"]
+  },
+  "grants": [
+    {
+      "src": ["group:openpulse-usuarios"],
+      "dst": ["tag:openpulse"],
+      "ip": ["tcp:8443", "tcp:8444", "tcp:8445", "tcp:9443", "udp:3478", "tcp:3478", "udp:10000-10100", "udp:49160-49200"]
+    }
+  ],
+  "tests": [
+    {
+      "src": "usuario@example.org",
+      "accept": ["tag:openpulse:8445"],
+      "deny": ["tag:openpulse:8080", "tag:openpulse:8081", "tag:openpulse:3000", "tag:openpulse:9090"]
+    }
+  ]
+}

@@ -153,8 +153,10 @@ function menuAbierto(abierto) {
   $("#menuBtn").setAttribute("aria-expanded", String(abierto));
 }
 
+const ENLACE_ACUERDO = /^proyectos\/([a-f0-9-]{36})\/([0-9]{1,10})$/;
 function ir() {
-  let p = location.hash.slice(1) || "resumen";
+  const enlaceAcuerdo = location.hash.slice(1).match(ENLACE_ACUERDO);
+  let p = enlaceAcuerdo ? "proyectos" : location.hash.slice(1) || "resumen";
   if (S.yo?.administrador && VISTAS_MIEMBROS.has(p)) {
     p = "resumen";
     history.replaceState(null, "", "#resumen");
@@ -174,11 +176,12 @@ function ir() {
   $("#crumb").textContent = S.yo.administrador && pagina === "asistente" ? "Asistente de administración" : PAGINAS[pagina];
   menuAbierto(false);
   if (pagina === "operacion" || pagina === "resumen") cargarEstado();
+  if (pagina === "resumen") cargarInicioTrabajo();
   if (pagina === "operacion") cargarMonitoreo();
   if (pagina === "admin") seleccionarAdmin(ADMIN_SECCIONES[p]);
   if (pagina === "notificaciones") abrirBandeja();
   if (pagina === "emergencias") abrirEmergencias();
-  if (pagina === "proyectos") abrirEspacios();
+  if (pagina === "proyectos") abrirEspacios(enlaceAcuerdo);
   if (pagina === "actas") cargarProyectosActa();
   if (pagina === "telefonia") { cargarLlamadas(); cargarGrabaciones(); }
   if (pagina === "resumen" || pagina === "telefonia" || pagina === "chat-video") sincronizarPresencia();
@@ -293,7 +296,11 @@ async function iniciar() {
       userMenu.classList.add("hidden");
     }
   });
-  $$("[data-link]").forEach((a) => { a.href = S.cfg.enlaces[a.dataset.link] || "#"; });
+  $$("[data-link]").forEach(a => {
+    const enlace = S.cfg.enlaces[a.dataset.link];
+    a.href = enlace || "#";
+    if (!enlace && ["grafana","uptime"].includes(a.dataset.link)) a.classList.add("hidden");
+  });
   $$("[data-sala]").forEach((e) => { e.textContent = S.cfg.sala_actas; });
   $$("[data-modelo]").forEach((e) => { e.textContent = S.cfg.modelo; });
   pintarDirectorio();
@@ -549,10 +556,10 @@ async function cargarMonitoreo() {
 function formato(t) {
   return String(t).split("```").map((parte, indice) => indice % 2
     ? `<pre><code>${esc(parte.replace(/^[\w+-]{0,24}\n/, ""))}</code></pre>`
-    : esc(parte).replace(/\[([^\]\n]+)\]\(#([a-z-]+)\)/g, (marca, etiqueta, pagina) => {
+    : esc(parte).replace(/\[([^\]\n]+)\]\(#([a-z0-9/-]+)\)/g, (marca, etiqueta, pagina) => {
       const permitido = Object.hasOwn(ADMIN_SECCIONES, pagina) ? S.yo?.administrador
         : Object.hasOwn(PAGINAS, pagina) && (!S.yo?.administrador || !VISTAS_MIEMBROS.has(pagina));
-      return permitido ? `<a class="chat-guide-link" href="#${pagina}">${etiqueta}</a>` : marca;
+      return permitido || !S.yo?.administrador && ENLACE_ACUERDO.test(pagina) ? `<a class="chat-guide-link" href="#${pagina}">${etiqueta}</a>` : marca;
     }).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/`([^`]+)`/g, "<code>$1</code>"))
     .join("");
 }
@@ -912,7 +919,7 @@ async function cargarProyectosActa() {
   try {
     const {proyectos} = await api("/api/espacios");
     selector.replaceChildren(new Option("Sala general de actas", ""),
-                             ...proyectos.map(p => new Option(p.nombre, p.id)));
+                             ...proyectos.filter(p => !p.archivado).map(p => new Option(p.nombre, p.id)));
     if ([...selector.options].some(o => o.value === previa)) selector.value = previa;
   } catch { /* El flujo habitual de actas sigue disponible. */ }
 }
@@ -1500,7 +1507,7 @@ function nuevaSesion(s) {
   }
   T.t0 = 0;
   T.muestras.clear();
-  T.calidad = {muestras:0, paquetes:0, perdidos:0, jitter:0, conJitter:0, rtt_ms:null};
+  T.calidad = {muestras:0, paquetes:0, recibidos:0, perdidos:0, jitter:0, conJitter:0, rtt_ms:null};
   T.llamada = { id: idChat(), direccion: entrante ? "entrante" : "saliente", contacto: String(T.quien).slice(0, 120) || "Extensión" };
   // No esperar a que termine toda la recoleccion ICE: con el primer candidato "relay" (TURN) ya se puede llamar
   let listo = null;
@@ -1530,6 +1537,7 @@ function fin(msg) {
   anunciarPresencia();
   T.sesion = null;
   clearInterval(T.timer);
+  let resumen = "";
   if (llamada && S.yo?.usuario?.sub && !S.yo.administrador) {
     const duracion = inicio ? Math.min(86400, Math.max(0, Math.floor((Date.now() - inicio) / 1000))) : 0;
     const resultado = inicio ? "contestada" : llamada.direccion === "entrante" ? "perdida" : "sin_conexion";
@@ -1537,12 +1545,24 @@ function fin(msg) {
     const redondear = valor => Math.round(valor * 10) / 10;
     const calidad = q?.paquetes ? {muestras:q.muestras, paquetes:q.paquetes,
       jitter_ms:q.conJitter ? redondear(q.jitter/q.conJitter) : null,
-      perdida_pct:redondear(100*q.perdidos/q.paquetes), rtt_ms:q.rtt_ms} : null;
-    api("/api/llamadas", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...llamada, duracion, resultado, calidad }) }).then(() => { cargarLlamadas(1); cargarNotificaciones(); }).catch(() => {});
+      perdida_pct:redondear(100*q.perdidos/q.paquetes), rtt_ms:q.rtt_ms, audio_recibido:q.recibidos > 0} : null;
+    resumen = calidad ? `${calidad.audio_recibido ? "Audio recibido" : "Sin paquetes de audio recibidos"} · ${calidad.muestras} muestras · pérdida ${calidad.perdida_pct} % · jitter ${calidad.jitter_ms ?? "—"} ms`
+                      : inicio ? "La llamada se conectó. El navegador no recogió muestras de audio." : "No hubo una llamada conectada para medir.";
+    mutarCuenta("/api/llamadas","POST",{ ...llamada, duracion, resultado, calidad }).then(() => { cargarLlamadas(1); cargarNotificaciones(); }).catch(() => {});
   }
   barra("fin", msg);
-  setTimeout(() => { if (!T.sesion) $("#callBar").classList.add("hidden"); }, 3000);
+  if (resumen) {
+    const info = document.createElement("p");
+    info.className = "cb-quality";
+    info.textContent = resumen;
+    $("#callBar").append(info);
+    const cerrar = document.createElement("button");
+    cerrar.type = "button";
+    cerrar.className = "btn sm ghost-dark";
+    cerrar.textContent = "Cerrar resumen";
+    cerrar.onclick = () => $("#callBar").classList.add("hidden");
+    $(".cb-acts",$("#callBar")).append(cerrar);
+  } else setTimeout(() => { if (!T.sesion && !$("#callBar .cb-quality")) $("#callBar").classList.add("hidden"); }, 3000);
   if (T.grabo) { T.grabo = false; T.grabando = false; setTimeout(avisarGrabacion, 2500); }
 }
 
@@ -1584,7 +1604,7 @@ async function actualizarCalidad(sesion) {
       if (m.type !== "inbound-rtp" || (m.kind || m.mediaType) !== "audio") return;
       if (Number.isFinite(m.jitter) && m.packetsReceived > 0) jitter = Math.max(jitter ?? 0, m.jitter * 1000);
       if (!Number.isFinite(m.packetsReceived) || !Number.isFinite(m.packetsLost)) return;
-      const previo = T.muestras.get(m.id);
+      const previo = T.muestras.get(m.id) || [0,0];
       if (previo && m.packetsReceived >= previo[0]) {
         recibidos += m.packetsReceived - previo[0];
         perdidos += Math.max(0, m.packetsLost - previo[1]);
@@ -1595,6 +1615,7 @@ async function actualizarCalidad(sesion) {
     if (total && T.calidad) {
       T.calidad.muestras += 1;
       T.calidad.paquetes += total;
+      T.calidad.recibidos += recibidos;
       T.calidad.perdidos += perdidos;
       if (jitter != null) { T.calidad.jitter += jitter; T.calidad.conJitter += 1; }
       estadisticas.forEach(m => {
@@ -1604,7 +1625,7 @@ async function actualizarCalidad(sesion) {
         }
       });
     }
-    indicador.textContent = `Audio recibido · jitter ${jitter == null ? "—" : `${decimalEs.format(jitter)} ms`} · pérdida ${total ? `${decimalEs.format(100 * perdidos / total)} %` : "—"}`;
+    indicador.textContent = `${T.calidad?.recibidos ? "Audio recibido" : "Esperando audio"} · jitter ${jitter == null ? "—" : `${decimalEs.format(jitter)} ms`} · pérdida ${total ? `${decimalEs.format(100 * perdidos / total)} %` : "—"}`;
   } catch (_) { indicador.textContent = "El navegador no pudo leer las estadísticas RTP."; }
 }
 
@@ -2159,7 +2180,7 @@ function pintarDetalleServicios(datos) {
   const MIN = 95;
   const pos = (p) => Math.max(0, Math.min(100, (p - MIN) / (100 - MIN) * 100));
   const disp = Object.entries(datos.servicios?.disponibilidad || {}).sort(([a], [b]) => a.localeCompare(b));
-  $("#slaVentana").textContent = `Últimas 24 h · cobertura mínima equivalente a ${decimalEs.format(datos.ventana_horas ?? 0)} h`;
+  $("#slaVentana").textContent = `Últimas 24 h · cobertura mínima equivalente a ${decimalEs.format(datos.ventana_horas ?? 0)} h · SLA 30 días: ${decimalEs.format(datos.cobertura_30d_pct ?? 0)} % de cobertura`;
   $("#slaDisp").innerHTML = disp.length ? `
     <div class="dot-axis"><span></span><span class="axis-scale"><i style="left:0">95 %</i><i style="left:${pos(99.5)}%">meta 99,5 % ┆</i></span><span></span></div>
     ${disp.map(([nombre, pct]) => `

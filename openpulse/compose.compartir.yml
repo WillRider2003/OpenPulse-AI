@@ -1,0 +1,134 @@
+# Usar junto con docker-compose.yml y un nombre de proyecto propio.
+services:
+  nextcloud:
+    ports: !reset []
+    environment:
+      NEXTCLOUD_TRUSTED_DOMAINS: "nextcloud caddy ${OPENPULSE_TS_HOST:?Define el DNS de Tailscale}"
+  openldap:
+    ports: !reset []
+    environment:
+      LDAP_ADMIN_PASSWORD: ${LDAP_ADMIN_PASSWORD:?Configura una contraseña independiente para LDAP}
+  collabora:
+    ports: !reset []
+    environment:
+      aliasgroup1: "http://nextcloud:80,https://${OPENPULSE_TS_HOST}:8443"
+  keycloak-db:
+    image: postgres:16.4-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${OPENPULSE_KC_DB_PASSWORD:?Genera una clave exclusiva para Keycloak}
+    volumes:
+      - kc_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    networks:
+      - identidad_db
+  keycloak:
+    command: ["start"]
+    ports: !reset []
+    depends_on:
+      keycloak-db:
+        condition: service_healthy
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${OPENPULSE_KC_DB_PASSWORD}
+      KC_HTTP_ENABLED: "true"
+      KC_HOSTNAME: https://${OPENPULSE_TS_HOST}:8444
+      KC_HOSTNAME_STRICT: "true"
+      KC_PROXY_HEADERS: xforwarded
+    networks:
+      - openpulse_net
+      - identidad_db
+  caddy:
+    environment:
+      OPENPULSE_HOST: ${OPENPULSE_TS_HOST}
+    ports: !override
+      - "${OPENPULSE_TS_IP:?Define la IPv4 de Tailscale}:8443:8443"
+      - "${OPENPULSE_TS_IP}:8444:8444"
+      - "${OPENPULSE_TS_IP}:8445:8445"
+      - "${OPENPULSE_TS_IP}:9443:9443"
+    networks:
+      openpulse_net:
+        aliases:
+          - ${OPENPULSE_TS_HOST}
+    volumes:
+      - ./caddy/Caddyfile.compartir:/etc/caddy/Caddyfile:ro
+      - ${OPENPULSE_TLS_DIR:?Define la carpeta privada del certificado}:/run/openpulse-tls:ro
+  asterisk:
+    ports: !override
+      - "${OPENPULSE_TS_IP}:10000-10100:10000-10100/udp"
+    environment:
+      ASTERISK_HOST_IP: ${OPENPULSE_TS_IP}
+      TURN_SECRET: ${TURN_SECRET:?Genera un secreto TURN exclusivo}
+    volumes:
+      - type: bind
+        source: ./asterisk/conf/generado-compartir/pjsip.base.conf
+        target: /opt/openpulse/pjsip.base.conf
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./asterisk/conf/generado-compartir/voicemail.conf
+        target: /etc/asterisk/voicemail.conf
+        read_only: true
+        bind:
+          create_host_path: false
+      - ./asterisk/conf/generado-compartir/keys:/etc/asterisk/keys
+      - ./asterisk/conf/generado-compartir:/etc/asterisk/openpulse
+  coturn:
+    ports: !override
+      - "${OPENPULSE_TS_IP}:3478:3478/udp"
+      - "${OPENPULSE_TS_IP}:3478:3478/tcp"
+      - "${OPENPULSE_TS_IP}:49160-49200:49160-49200/udp"
+    command:
+      - -n
+      - --log-file=stdout
+      - --fingerprint
+      - --use-auth-secret
+      - --static-auth-secret=${TURN_SECRET}
+      - --allowed-peer-ip=172.16.0.0-172.31.255.255
+      - --realm=${OPENPULSE_TS_HOST}
+      - --min-port=49160
+      - --max-port=49200
+      - --external-ip=${OPENPULSE_TS_IP}
+  uptime-kuma:
+    ports: !override
+      - "127.0.0.1:3001:3001"
+    volumes: !override
+      - kuma_data:/app/data
+      - ./caddy:/app/openpulse-certs:ro
+  grafana:
+    ports: !override
+      - "127.0.0.1:3000:3000"
+  portal:
+    ports: !reset []
+    environment:
+      HOST_IP: ${OPENPULSE_TS_IP}
+      KC_REALM_URL: https://${OPENPULSE_TS_HOST}:8444/realms/openpulse
+      KC_BACKCHANNEL_URL: http://keycloak:8080/realms/openpulse
+      NC_HTTPS_URL: https://${OPENPULSE_TS_HOST}:8443
+      NC_PUBLIC_URL: https://${OPENPULSE_TS_HOST}:8443
+      PORTAL_SECURE_COOKIE: "true"
+      PORTAL_REQUIRE_LOGIN: "true"
+      PORTAL_SECRET: ${PORTAL_SECRET:?Genera un secreto para la sesión}
+      OPENPULSE_MONITOR_LOCAL: "true"
+      TURN_SECRET: ${TURN_SECRET}
+    env_file: !override
+      - path: ${OPENPULSE_ENV_CHAT:-./.env.chat.compartir}
+        required: false
+      - path: ${OPENPULSE_ENV_ADMIN:-./.env.admin.compartir}
+        required: false
+      - path: ${OPENPULSE_ENV_CORREO:-./.env.correo.compartir}
+        required: false
+networks:
+  identidad_db:
+    internal: true
+volumes:
+  kc_postgres:

@@ -38,6 +38,11 @@ def _db():
             sub TEXT PRIMARY KEY, usuario TEXT NOT NULL, nombre TEXT NOT NULL, enviada INTEGER NOT NULL DEFAULT 0
         );
         CREATE TABLE IF NOT EXISTS invitaciones_activadas (sub TEXT PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS invitacion_envios (
+            id INTEGER PRIMARY KEY, sub TEXT NOT NULL, fecha INTEGER NOT NULL DEFAULT(unixepoch()),
+            estado TEXT NOT NULL, detalle TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS invitacion_envios_sub ON invitacion_envios(sub, id DESC);
     """)
     return db
 
@@ -163,9 +168,17 @@ def registrar_invitacion(sub, usuario, nombre):
         db.execute("INSERT INTO invitaciones (sub, usuario, nombre) VALUES (?, ?, ?)", (sub, usuario, nombre))
 
 
-def confirmar_invitacion(sub):
+def registrar_envio_invitacion(sub, aceptado, detalle=""):
     with closing(_db()) as db, db:
-        db.execute("UPDATE invitaciones SET enviada = 1 WHERE sub = ?", (sub,))
+        db.execute("INSERT INTO invitacion_envios (sub,estado,detalle) VALUES (?,?,?)",
+                   (sub, "aceptada" if aceptado else "pendiente", detalle))
+        db.execute("UPDATE invitaciones SET enviada = ? WHERE sub = ?", (aceptado, sub))
+
+
+def envios_invitacion(sub):
+    with closing(_db()) as db:
+        return [dict(r) for r in db.execute(
+            "SELECT fecha,estado,detalle FROM invitacion_envios WHERE sub=? ORDER BY id DESC LIMIT 30", (sub,))]
 
 
 def activar_invitaciones(cuentas):
@@ -179,12 +192,16 @@ def activar_invitaciones(cuentas):
 def eliminar_invitacion(sub):
     with closing(_db()) as db, db:
         db.execute("DELETE FROM invitaciones_activadas WHERE sub = ?", (sub,))
+        db.execute("DELETE FROM invitacion_envios WHERE sub = ?", (sub,))
         db.execute("DELETE FROM invitaciones WHERE sub = ?", (sub,))
 
 
 def invitaciones():
     with closing(_db()) as db:
         return {r["sub"]: dict(r) for r in db.execute("""
-            SELECT i.*, a.sub IS NOT NULL AS activada FROM invitaciones i
+            SELECT i.*, a.sub IS NOT NULL AS activada, e.fecha AS ultimo_envio, e.detalle AS ultimo_detalle
+            FROM invitaciones i LEFT JOIN invitacion_envios e ON e.id = (
+                SELECT x.id FROM invitacion_envios x WHERE x.sub=i.sub ORDER BY x.id DESC LIMIT 1
+            )
             LEFT JOIN invitaciones_activadas a USING (sub)
         """)}

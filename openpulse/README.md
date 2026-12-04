@@ -144,3 +144,7 @@ El certificado de laboratorio, el modo de arranque de Keycloak y los puertos aux
 - **Prueba de conexión y Emergencias.** El miembro puede comprobar micrófono, cámara,
   registro SIP y eco 600. Administración puede consultar mediciones de las llamadas WebRTC
   y gestionar el estado y la primera respuesta de los incidentes.
+
+## Continuidad y acceso privado
+
+La [guía de ExpoSTEM](docs/EXPOSTEM_Y_COMPARTIR.md) reúne el recorrido de invitación a acuerdo completado, la comprobación de la cola de comunicados y el perfil privado para Tailscale.
