@@ -1,0 +1,82 @@
+.calendario {
+  --cita-confirmada: #087d73;
+  --cita-pendiente: #95601a;
+  --cita-proyecto: #5b47a2;
+  --cita-inactiva: var(--muted);
+}
+:root[data-theme="dark"] .calendario {
+  --cita-confirmada: #7be5ce;
+  --cita-pendiente: #ffc879;
+  --cita-proyecto: #c7b6ff;
+}
+.calendario-cabecera {margin-bottom:.9rem}
+.calendario-layout {display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:1rem;align-items:start}
+.calendario-mes,.calendario-agenda {min-width:0;padding:clamp(.7rem,2vw,1.2rem)}
+.calendario-toolbar,.calendario-agenda-cab {display:flex;align-items:center;justify-content:space-between;gap:.65rem;flex-wrap:wrap;margin-bottom:.85rem}
+.calendario-toolbar h2,.calendario-agenda-cab h2 {margin:0;font-size:clamp(1.06rem,2vw,1.32rem);line-height:1.2}
+.calendario-toolbar h2::first-letter,.calendario-agenda-cab h2::first-letter {text-transform:uppercase}
+.calendario-nav,.calendario-acciones {display:flex;align-items:center;flex-wrap:wrap;gap:.4rem}
+.calendario-nav .btn {min-height:2.5rem;min-width:2.5rem;justify-content:center}
+.calendario-nav .btn:first-child,.calendario-nav .btn:last-child {font-size:1.2rem}
+.calendario-semana,.calendario-dias {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.24rem}
+.calendario-semana {margin-bottom:.27rem;padding-block:.25rem;border-bottom:1px solid var(--line);text-align:center;color:var(--muted);font-size:clamp(.68rem,1vw,.78rem);font-weight:700}
+.calendario-dia {border:1px solid transparent;border-radius:.7rem;background:transparent;color:var(--ink);font:inherit;min-height:clamp(2.95rem,6.2vw,4.25rem);min-width:0;padding:.25rem .05rem;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:.22rem}
+.calendario-dia:hover,.calendario-dia:focus-visible {border-color:var(--mint-strong);background:var(--surface)}
+.calendario-dia[aria-pressed="true"] {border-color:var(--mint-strong);background:var(--surface);box-shadow:inset 0 0 0 1px var(--mint-strong)}
+.calendario-dia.otro-mes {color:var(--muted)}
+.calendario-dia.es-hoy .calendario-numero {display:grid;place-items:center;min-width:1.65rem;height:1.65rem;border-radius:50%;background:var(--mint);color:var(--mint-ink)}
+.calendario-puntos {min-height:.6rem;display:flex;align-items:center;justify-content:center;gap:.16rem;line-height:.6;font-size:.66rem;color:var(--muted)}
+.calendario-puntos i {display:block;width:.3rem;height:.3rem;border-radius:100%;background:var(--cal-cita,var(--muted))}
+.cal-evento-inactivo {--cal-cita:var(--cita-inactiva,var(--muted))}
+.cal-evento-proyecto {--cal-cita:var(--cita-proyecto,var(--mint-strong))}
+.cal-evento-pendiente {--cal-cita:var(--cita-pendiente,var(--muted))}
+.cal-evento-confirmado {--cal-cita:var(--cita-confirmada,var(--mint-strong))}
+.calendario-agenda-cab p {margin:.2rem 0 0}
+.calendario-eventos {display:grid;gap:.55rem}
+.calendario-evento {min-width:0;display:flex;align-items:center;gap:.55rem;border:1px solid var(--line);border-radius:.72rem;background:var(--surface);padding:.18rem .55rem .18rem .38rem}
+.calendario-evento-linea {width:.25rem;border-radius:.25rem;background:var(--cal-cita,var(--mint-strong));height:2.65rem;flex:none}
+.calendario-abrir {min-width:0;display:grid;gap:.18rem;flex:1;padding:.55rem .14rem;border:0;background:transparent;color:var(--ink);text-align:start;font:inherit;cursor:pointer;overflow-wrap:anywhere}
+.calendario-abrir span,.calendario-abrir small,.calendario-notas,.calendario-horario span {color:var(--muted);font-size:.83rem}
+.calendario-abrir small {font-weight:650}
+.calendario-evento .btn {white-space:normal;text-align:center}
+.calendario-vacio {display:flex;align-items:center;gap:.65rem;border:1px dashed var(--line);padding:.75rem;border-radius:.7rem;color:var(--muted)}
+.calendario-vacio p {margin:0}
+.calendario-estado {font-size:.82rem;margin:.3rem 0;white-space:pre-line}
+.calendario-estado:empty {display:none}
+.calendario-dialog {max-width:min(calc(100vw - 1.2rem),39rem);width:100%;max-height:calc(100dvh - 1rem);overflow:auto}
+.calendario-dialog .dialog-head {margin:0}
+.calendario-dialog h2 {overflow-wrap:anywhere;margin:0;font-size:1.2rem}
+.calendario-form {display:grid;gap:.72rem;padding:1rem;min-width:0}
+.calendario-form label {display:grid;gap:.24rem;font-weight:650;min-width:0}
+.calendario-form label small {display:inline;color:var(--muted);font-weight:400}
+.calendario-form .in {width:100%;min-width:0;max-width:100%;font-size:inherit}
+.calendario-columnas,.calendario-horario {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.55rem}
+.calendario-horario>div {display:grid;gap:.2rem;background:var(--surface);padding:.6rem;border-radius:.55rem;overflow-wrap:anywhere}
+.calendario-form fieldset {min-width:0;margin:0;border:1px solid var(--line);border-radius:.65rem;padding:.6rem}
+.calendario-form fieldset .sub {margin:.3rem 0 0}
+.calendario-personas {max-height:9rem;overflow:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:.45rem 0;gap:.3rem}
+.calendario-personas label {display:flex;align-items:center;gap:.35rem;min-height:2rem;overflow-wrap:anywhere}
+.calendario-personas input {flex:none}
+.calendario-notas {white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+.calendario-asistentes {background:var(--surface);padding:.55rem;border-radius:.6rem}
+.calendario-asistentes summary {font-weight:650;cursor:pointer}
+.calendario-asistentes ul {list-style:none;padding:0;margin:.55rem 0 0;max-height:10rem;overflow:auto}
+.calendario-asistentes li {display:flex;justify-content:space-between;gap:.5rem;padding:.22rem 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.calendario-asistentes small {color:var(--muted)}
+.calendario-cancelada {color:var(--muted);margin:0}
+.calendario-acciones .btn {white-space:normal}
+.calendario-acciones .btn[aria-pressed="true"] {color:var(--mint-strong);border-color:currentColor}
+.chat-agenda {display:grid;gap:.45rem;border-bottom:1px solid var(--line);padding:.61rem .7rem;max-height:12rem;overflow:auto}
+.chat-agenda h3 {margin:0;font-size:.83rem;color:var(--muted)}
+.chat-agenda .calendario-evento {padding:.13rem .42rem}
+.chat-agenda .calendario-abrir {padding:.28rem .1rem;gap:.1rem}
+@media(max-width:950px) {.calendario-layout {grid-template-columns:minmax(0,1fr)}}
+@media(max-width:470px) {
+  .calendario-semana,.calendario-dias {gap:.1rem}
+  .calendario-dialog {width:calc(100vw - .6rem);max-width:100vw}
+  .calendario-form {padding:.7rem}
+  .calendario-columnas,.calendario-personas {grid-template-columns:minmax(0,1fr)}
+  .chat-agenda {max-height:10rem}
+  .chat-agenda .calendario-evento .btn {font-size:.72rem;padding:.35rem}
+  .calendario-evento .calendario-abrir {font-size:.87rem}
+}

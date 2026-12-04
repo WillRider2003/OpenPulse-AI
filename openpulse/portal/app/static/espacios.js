@@ -63,13 +63,14 @@ async function cargarInicioTrabajo() {
 function pintarInicio(datos) {
   if (datos.inicio_completado) $("#primerAccesoNota").textContent = "Revisión completada. Repite la prueba al cambiar de dispositivo.";
   if (!Array.isArray(datos.proyectos)) return;
-  const reunion = datos.proyectos.filter(p => !p.archivado && p.sala && new Date(p.reunion) > new Date())
-    .sort((a,b) => a.reunion.localeCompare(b.reunion))[0];
+  const reunion = datos.proxima_reunion;
   const enlace = $("#inicioEntrarReunion");
   enlace.classList.toggle("hidden", !reunion);
-  if (reunion) enlace.href = reunion.sala;
+  if (reunion) enlace.href = "#calendario/" + (reunion.tipo === "proyecto" ? "proyecto/" : "") + reunion.id;
   else enlace.removeAttribute("href");
-  $("#inicioReunion").textContent = reunion ? `${reunion.nombre} · ${new Date(reunion.reunion).toLocaleString("es-PE")}` : "Sin reuniones programadas.";
+  enlace.removeAttribute("target");
+  enlace.textContent = "Ver reunión";
+  $("#inicioReunion").textContent = reunion ? `${reunion.titulo} · ${new Date(reunion.inicio*1000).toLocaleString("es-PE",{timeZone:"America/Lima"})}` : "Sin reuniones programadas.";
   const limite = FECHA_TAREA.format(new Date(Date.now()+3*86400000));
   const tareas = datos.tareas.filter(t => !t.archivado && t.estado === "pendiente" && t.vencimiento && t.vencimiento <= limite);
   $("#inicioTareas").textContent = tareas.length ? `${tareas.length} vencidas o con vencimiento en los próximos 3 días.` : "Ninguna por vencer en los próximos 3 días.";

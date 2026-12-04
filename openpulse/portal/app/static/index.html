@@ -6,7 +6,8 @@
   <title>OpenPulse AI · Portal</title>
   <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
   <script src="/static/theme.js"></script>
-  <link rel="stylesheet" href="/static/app.css?v=continuidad-2">
+  <link rel="stylesheet" href="/static/app.css?v=agenda-2">
+  <link rel="stylesheet" href="/static/calendario.css?v=agenda-3">
 </head>
 <body>
 <a class="skip-link" href="#workspace">Saltar al contenido</a>
@@ -34,6 +35,7 @@
     <nav class="nav" aria-label="Administración">
       <a href="#operacion" data-p="operacion"><svg class="i" data-i="chart"></svg>Operación y SLA</a>
       <a href="#proyectos" data-p="proyectos" data-miembro class="hidden"><svg class="i" data-i="grid"></svg>Proyectos y avisos</a>
+      <a href="#calendario" data-p="calendario" class="hidden"><svg class="i" data-i="calendar"></svg>Calendario</a>
       <a href="#notificaciones" data-p="notificaciones" class="hidden"><svg class="i" data-i="bell"></svg>Notificaciones<span id="notiNavCount" class="workspace-count" hidden></span></a>
       <a href="#emergencias" data-p="emergencias" class="hidden"><svg class="i" data-i="alert"></svg>Emergencias</a>
       <a href="#cuenta" data-p="cuenta"><svg class="i" data-i="users"></svg>Mi perfil</a>
@@ -193,6 +195,35 @@
         </div>
       </section>
 
+      <section class="hidden calendario" data-page="calendario" aria-labelledby="calendarioTitulo">
+        <header class="workspace-page-head calendario-cabecera">
+          <div><h1 id="calendarioTitulo" class="page">Calendario</h1><p class="lead">Reuniones y proyectos · Hora de Lima</p></div>
+          <button class="btn mint" id="calendarioNueva" type="button"><svg class="i" data-i="plus"></svg>Programar reunión</button>
+        </header>
+        <div class="calendario-layout">
+          <section class="card calendario-mes" aria-label="Calendario mensual">
+            <div class="calendario-toolbar">
+              <h2 id="calendarioMes" aria-live="polite"></h2>
+              <div class="calendario-nav" aria-label="Navegación por mes">
+                <button class="btn sm" type="button" id="calendarioAnterior" aria-label="Mes anterior">‹</button>
+                <button class="btn sm" type="button" id="calendarioHoy">Hoy</button>
+                <button class="btn sm" type="button" id="calendarioSiguiente" aria-label="Mes siguiente">›</button>
+              </div>
+            </div>
+            <div class="calendario-semana" aria-hidden="true"><span>Lun</span><span>Mar</span><span>Mié</span><span>Jue</span><span>Vie</span><span>Sáb</span><span>Dom</span></div>
+            <div id="calendarioDias" class="calendario-dias" aria-label="Días del mes"></div>
+            <p class="calendario-estado sub" id="calendarioEstado" role="status"></p>
+          </section>
+          <section class="card calendario-agenda" aria-labelledby="calendarioDiaTitulo">
+            <div class="calendario-agenda-cab">
+              <div><h2 id="calendarioDiaTitulo">Agenda</h2><p class="sub" id="calendarioTotal"></p></div>
+              <button class="btn sm" type="button" id="calendarioVista" aria-pressed="false">Ver mes completo</button>
+            </div>
+            <div id="calendarioEventos" class="calendario-eventos"></div>
+          </section>
+        </div>
+      </section>
+
       <section class="hidden" data-page="proyectos" aria-labelledby="proyectosTitulo">
         <header class="workspace-page-head"><div><h1 class="page" id="proyectosTitulo">Proyectos y avisos</h1><p class="lead">Reúne las conversaciones, acuerdos y avisos de tu equipo.</p></div>
           <button class="btn sm" type="button" data-iniciar-prueba><svg class="i" data-i="pulse"></svg>Prueba de conexión</button></header>
@@ -231,7 +262,7 @@
             </div>
             <form class="admin-filters workspace-inbox-tools" id="notiFiltro">
               <label>Lectura<select class="in" id="notiEstado"><option value="todas">Todos los avisos</option><option value="sin_leer">Sin leer</option><option value="leidas">Leídos</option></select></label>
-              <label>Tipo<select class="in" id="notiTipo"><option value="todos">Todos los tipos</option><option value="mensajes">Mensajes de Talk</option><option value="videollamadas">Videollamadas</option><option value="llamadas">Llamadas perdidas</option></select></label>
+              <label>Tipo<select class="in" id="notiTipo"><option value="todos">Todos los tipos</option><option value="mensajes">Mensajes de Talk</option><option value="reuniones">Reuniones</option><option value="videollamadas">Videollamadas</option><option value="llamadas">Llamadas perdidas</option></select></label>
               <button class="btn" id="notiRefrescar" type="submit"><svg class="i" data-i="refresh"></svg>Actualizar</button>
             </form>
             <p id="notiEstadoLista" class="workspace-feedback" role="status"></p>
@@ -400,6 +431,7 @@
           </aside>
           <section class="chat-hilo">
             <header class="chat-hilo-h" id="chatCab"><span class="crumbs">Elige una conversación de la lista</span></header>
+            <div id="chatAgenda" class="chat-agenda hidden" aria-label="Reuniones programadas en esta conversación"></div>
             <div class="chat-msgs" id="chatMsgs" aria-live="polite">
               <div class="chat-start"><span class="ico b"><svg class="i" data-i="msg"></svg></span><h3>Abre una conversación</h3><p>Elige un chat o busca a alguien del equipo.</p><button class="btn sm" type="button" data-nuevo-contacto>Buscar contacto</button></div>
             </div>
@@ -802,6 +834,35 @@
       </section>
     </main>
 
+    <dialog class="portal-dialog calendario-dialog" id="calendarioEdicion" aria-labelledby="calendarioEdicionTitulo">
+      <header class="dialog-head"><span class="ico p"><svg class="i" data-i="calendar"></svg></span>
+        <div><h2 id="calendarioEdicionTitulo">Programar reunión</h2><p id="calendarioContexto"></p></div>
+        <form method="dialog"><button class="btn sm dialog-close" aria-label="Cerrar formulario">×</button></form>
+      </header>
+      <form class="calendario-form" id="calendarioForm">
+        <label>Título<input class="in" name="titulo" required maxlength="120" placeholder="Ej. Revisión de entregables"></label>
+        <div class="calendario-columnas">
+          <label>Inicio<input class="in" name="inicio" type="datetime-local" required></label>
+          <label>Fin<input class="in" name="fin" type="datetime-local" required></label>
+        </div>
+        <label>Notas <small>(opcional)</small><textarea class="in" name="notas" rows="3" maxlength="2000"></textarea></label>
+        <fieldset id="calendarioInvitacion">
+          <legend>Invitados</legend>
+          <label>Buscar integrantes<input class="in" type="search" id="calendarioBuscar" maxlength="80"></label>
+          <div class="calendario-personas" id="calendarioPersonas"></div>
+          <p class="sub" id="calendarioSeleccionados" aria-live="polite"></p>
+        </fieldset>
+        <p class="calendario-estado" id="calendarioFormEstado" role="status"></p>
+        <div class="calendario-acciones"><button class="btn mint" id="calendarioGuardar" type="submit">Crear reunión</button></div>
+      </form>
+    </dialog>
+    <dialog class="portal-dialog calendario-dialog" id="calendarioFicha" aria-labelledby="calendarioFichaTitulo">
+      <header class="dialog-head"><span class="ico b"><svg class="i" data-i="calendar"></svg></span>
+        <h2 id="calendarioFichaTitulo">Reunión</h2>
+        <form method="dialog"><button class="btn sm dialog-close" aria-label="Cerrar reunión">×</button></form>
+      </header>
+      <div id="calendarioDetalle" class="calendario-form"></div>
+    </dialog>
     <dialog class="portal-dialog operativo-dialog gestion-panel" id="equipoPersonaDialog" aria-labelledby="gestionPersonaTitulo">
       <header class="dialog-head"><span class="ico b"><svg class="i" data-i="users"></svg></span><h2 id="gestionPersonaTitulo">Ficha de integrante</h2>
         <form method="dialog"><button class="btn sm dialog-close" aria-label="Cerrar ficha">×</button></form></header>
@@ -960,10 +1021,11 @@
   </div>
 </div>
 <script src="/static/vendor/jssip-3.10.1.min.js"></script>
-<script src="/static/admin.js?v=continuidad-2"></script>
-<script src="/static/trabajo.js?v=canal-emergencias"></script>
-<script src="/static/emergencias.js?v=continuidad-2"></script>
-<script src="/static/espacios.js?v=continuidad-2"></script>
-<script src="/static/app.js?v=continuidad-2"></script>
+<script src="/static/admin.js?v=agenda-2"></script>
+<script src="/static/trabajo.js?v=agenda-2"></script>
+<script src="/static/emergencias.js?v=agenda-2"></script>
+<script src="/static/espacios.js?v=agenda-2"></script>
+<script src="/static/calendario.js?v=agenda-2"></script>
+<script src="/static/app.js?v=agenda-2"></script>
 </body>
 </html>

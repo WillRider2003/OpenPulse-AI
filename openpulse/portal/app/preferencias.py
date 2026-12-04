@@ -12,8 +12,8 @@ BASE = Path(os.environ.get("PORTAL_DATA_DIR", "/var/lib/openpulse"))
 ARCHIVO = BASE / "preferencias.sqlite3"
 MAX_FOTO = 5 * 1024 * 1024
 MAX_PIXELES = 16_000_000
-TIPOS_AVISO = {"talk": "mensajes", "video": "videollamadas", "sip": "llamadas"}
-AVISOS_PREDETERMINADOS = dict.fromkeys(TIPOS_AVISO.values(), True)
+TIPOS_AVISO = {"talk": "mensajes", "video": "videollamadas", "sip": "llamadas", "agenda": "reuniones"}
+AVISOS_PREDETERMINADOS = dict.fromkeys(("mensajes", "videollamadas", "llamadas"), True)
 
 
 def _db():

@@ -37,6 +37,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 import acta_core
+import agenda
 import admin_api
 import auditoria
 import chat_pool
@@ -119,7 +120,8 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def ciclo(_):
-    tareas = [asyncio.create_task(vigilar_servicios()), asyncio.create_task(correo_equipo.vigilar_cola())]
+    tareas = [asyncio.create_task(vigilar_servicios()), asyncio.create_task(correo_equipo.vigilar_cola()),
+              asyncio.create_task(agenda.vigilar())]
     try:
         yield
     finally:
@@ -448,7 +450,7 @@ def quitar_foto(usuario: dict = Depends(cuenta_portal)):
 @app.get("/api/notificaciones", dependencies=[Depends(miembro_comunicaciones)])
 def centro_notificaciones(
     estado: Literal["todas", "sin_leer", "leidas"] = "todas",
-    tipo: Literal["todos", "mensajes", "videollamadas", "llamadas"] = "todos",
+    tipo: Literal["todos", "mensajes", "videollamadas", "llamadas", "reuniones"] = "todos",
     pagina: int = Query(1, ge=1, le=200),
     limite: int = Query(50, ge=1, le=50),
     usuario: dict = Depends(cuenta_portal),
@@ -561,7 +563,12 @@ def panel_espacios(usuario: dict = Depends(cuenta_portal)):
     if identidad_admin.es_admin(usuario):
         raise HTTPException(403, "Consulta los proyectos desde el panel de administración.")
     sub = usuario["sub"]
+    ahora = int(time.time())
+    programadas = [evento_publico(f,sub) for f in agenda.listar(sub, ahora, ahora + 93*86400)
+                  if f["estado"] == "programada" and f["respuesta"] != "rechazada" and f["inicio"] > ahora]
+    programadas += [f for f in reuniones_proyecto(sub) if f["inicio"] > ahora]
     return {"proyectos": espacios.proyectos(sub), "tareas": espacios.tareas(sub, propias=True),
+            "proxima_reunion": min(programadas, key=lambda f:f["inicio"], default=None),
             "avisos": espacios.avisos(sub), "avisos_sin_leer": espacios.avisos_sin_leer(sub),
             "inicio_completado": espacios.inicio(sub)}
 
@@ -1467,6 +1474,270 @@ async def talk_directo(request: Request, cuerpo: DirectoTalk, _: dict = Depends(
         raise HTTPException(403, "Usa el canal de emergencia para contactar a Administración.")
     _, s = await _talk(request, "POST", "/ocs/v2.php/apps/spreed/api/v4/room", datos={"roomType": 1, "invite": cuerpo.usuario})
     return {"sala": talk_usuario.sala(s or {})}
+
+
+def cuenta_agenda(usuario: dict = Depends(cuenta_portal)):
+    return miembro_comunicaciones(usuario)
+
+
+def evento_publico(fila, sub):
+    enlace = acceso_nextcloud("/call/" + fila["sala"]) if fila["estado"] == "programada" and fila["sala"] else None
+    return {**{k:fila[k] for k in ("id","titulo","notas","inicio","fin","chat","estado","version","modificada","respuesta")},
+            "tipo":"reunion","organiza":fila["organizador"] == sub,"enlace":enlace}
+
+
+def reuniones_proyecto(sub):
+    eventos = []
+    for p in espacios.proyectos(sub):
+        if p["archivado"] or not p["reunion"] or not p["sala"]:
+            continue
+        inicio = int(datetime.datetime.fromisoformat(p["reunion"]).timestamp())
+        eventos.append({"id":p["id"],"titulo":p["nombre"],"notas":p["descripcion"],"inicio":inicio,
+                         "fin":None,"estado":"programada","tipo":"proyecto","enlace":p["sala"]})
+    return eventos
+
+
+def detalle_agenda(identificador,sub):
+    fila = agenda.obtener(identificador,sub)
+    if not fila:
+        raise HTTPException(404,"Reunión no encontrada.")
+    return {**evento_publico(fila,sub),"asistentes":[
+        {"nombre":p["nombre"],"respuesta":p["respuesta"],"organiza":p["sub"] == fila["organizador"]}
+        for p in fila["asistentes"]
+    ]}
+
+
+# ------------------------------------------------------------------ agenda y reuniones programadas
+@app.get("/api/calendario")
+def calendario(desde: datetime.date, hasta: datetime.date, chat: str | None = Query(None, pattern=_TOKEN_SALA),
+               usuario: dict = Depends(cuenta_agenda)):
+    if not 1 <= (hasta - desde).days <= 93:
+        raise HTTPException(422, "Selecciona un intervalo de hasta 93 días.")
+    inicio, fin = (int(datetime.datetime.combine(d, datetime.time(), agenda.LIMA).timestamp()) for d in (desde,hasta))
+    eventos = [evento_publico(f, usuario["sub"]) for f in agenda.listar(usuario["sub"], inicio, fin, chat)]
+    if not chat:
+        eventos.extend(f for f in reuniones_proyecto(usuario["sub"]) if inicio <= f["inicio"] < fin)
+    return {"eventos": sorted(eventos, key=lambda f: (f["inicio"], f["id"]))}
+
+
+async def personas_agenda(request, usuario, chat):
+    try:
+        cuentas = await identidad_admin.listar()
+        invitados = preferencias.invitaciones()
+    except admin_api.ERRORES_IDENTIDAD:
+        raise HTTPException(503, "No se pudo consultar el directorio.") from None
+    candidatas = [p for p in cuentas if p["habilitada"] and not p["protegida"] and p["id"] != usuario["sub"]
+                 and not sesiones.suspendida(p["id"]) and
+                 (p["id"] not in invitados or admin_api.alta_completada(p["correo_verificado"],p["acciones"]))]
+    correspondencia = {p["kc"]:p["nc"] for p in EQUIPO}
+    personal = [{"sub":p["id"], "nombre":p["nombre"] or p["usuario"],
+                 "usuario_talk":correspondencia.get(p["usuario"],p["usuario"])} for p in candidatas]
+    if chat:
+        ruta = f"/ocs/v2.php/apps/spreed/api/v4/room/{chat}"
+        try:
+            _, sala = await _talk(request, "GET", ruta)
+            if sala_de_administracion(sala) or sala.get("type") not in (1,2,3):
+                raise HTTPException(404, "Conversación no disponible.")
+            _, integrantes = await _talk(request, "GET", ruta + "/participants")
+        except (HTTPException, httpx.HTTPError):
+            raise HTTPException(404, "No pudimos verificar los integrantes de esta conversación.") from None
+        permitidos = {p.get("actorId") for p in integrantes or [] if p.get("actorType") == "users"}
+        personal = [p for p in personal if p["usuario_talk"] in permitidos]
+    return sorted(personal, key=lambda p: p["nombre"].casefold())
+
+
+@app.get("/api/calendario/invitables")
+async def invitables_agenda(request: Request, chat: str | None = Query(None, pattern=_TOKEN_SALA),
+                            usuario: dict = Depends(cuenta_agenda)):
+    return {"personas": [{k:p[k] for k in ("sub","nombre")} for p in await personas_agenda(request, usuario, chat)]}
+
+
+class HorarioAgenda(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    titulo: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120,
+                                              pattern=r"^[^\x00-\x1F\x7F]+$")]
+    notas: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000,
+                                            pattern=r"^[^\x00-\x08\x0B\x0C\x0E-\x1F\x7F]*$")] = ""
+    inicio: datetime.datetime
+    fin: datetime.datetime
+
+    def campos(self, permitir_iniciada=False):
+        if self.inicio.utcoffset() is None or self.fin.utcoffset() is None:
+            raise HTTPException(422, "El horario debe incluir su zona horaria.")
+        ahora = datetime.datetime.now(datetime.UTC)
+        if self.fin <= self.inicio:
+            raise HTTPException(422, "La reunión debe terminar después de la hora de inicio.")
+        if self.fin <= ahora or (self.inicio < ahora and not permitir_iniciada):
+            raise HTTPException(422, "Selecciona un horario futuro.")
+        return {"titulo":self.titulo,"notas":self.notas,
+                "inicio":int(self.inicio.timestamp()),"fin":int(self.fin.timestamp())}
+
+
+class ReunionNueva(HorarioAgenda):
+    id: UUID
+    chat: str | None = Field(default=None, pattern=_TOKEN_SALA)
+    invitados: set[UUID] = Field(min_length=1, max_length=50)
+
+
+class EditarReunion(HorarioAgenda):
+    version: int = Field(ge=1, strict=True)
+
+
+class VersionAgenda(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: int = Field(ge=1, strict=True)
+
+
+class RespuestaAgenda(VersionAgenda):
+    respuesta: Literal["aceptada","rechazada","pendiente"]
+
+
+def ocs_agenda(metodo, ruta, datos=None):
+    sobre = _ocs(metodo, ruta, datos, timeout=8).get("ocs", {})
+    if str(sobre.get("meta", {}).get("statuscode")) not in {"100", "200", "201", "204"}:
+        raise RuntimeError("Talk no confirmó la operación.")
+    return sobre.get("data")
+
+
+def preparar_talk(identificador, intento, sala, titulo, participantes):
+    base = "/ocs/v2.php/apps/spreed/api/v4/room"
+    if sala:
+        try:
+            info = ocs_agenda("GET", f"{base}/{sala}")
+        except urllib.error.HTTPError as error:
+            if error.code != 404:
+                raise
+            error.close()
+            sala = None
+        else:
+            if not isinstance(info,dict) or info.get("type") != 2:
+                raise RuntimeError("La sala dejó de ser privada.")
+    if not sala:
+        info = ocs_agenda("POST", base, {"roomType":2, "roomName":titulo})
+        sala = info.get("token","") if isinstance(info,dict) else ""
+        if not re.fullmatch(_TOKEN_SALA, sala):
+            raise RuntimeError("Talk no devolvió una sala válida.")
+        if info.get("type") != 2:
+            raise RuntimeError("Talk no confirmó una sala privada.")
+        agenda.guardar_sala(identificador, intento, sala)
+    ruta = f"{base}/{sala}/participants"
+
+    def presentes():
+        miembros = ocs_agenda("GET", ruta)
+        if not isinstance(miembros, list) or any(p.get("actorType") != "users" for p in miembros):
+            raise RuntimeError("No se pudo comprobar el acceso a la sala.")
+        return {p["actorId"] for p in miembros}
+
+    previstos = {p["usuario_talk"] for p in participantes} | {NC_BOT_USER}
+    actuales = presentes()
+    if actuales - previstos:
+        raise RuntimeError("La sala contiene participantes que no pertenecen a esta reunión.")
+    # Los reintentos usan la misma sala y solo completan los accesos que falten.
+    for participante in participantes:
+        uid = participante["usuario_talk"]
+        if uid not in actuales:
+            agenda.guardar_sala(identificador, intento, sala)
+            try:
+                ocs_agenda("POST", ruta, {"newParticipant":uid,"source":"users"})
+            except (urllib.error.URLError, RuntimeError) as error:
+                raise RuntimeError(f"Talk no pudo añadir a {participante['nombre']}. Verifica que haya entrado a Chat y video.") from error
+    if presentes() != previstos:
+        raise RuntimeError("Talk no confirmó el acceso de todos los participantes.")
+
+
+@app.post("/api/calendario/reuniones", status_code=201)
+async def crear_reunion_agenda(datos: ReunionNueva, request: Request, usuario: dict = Depends(cuenta_agenda)):
+    sub = usuario["sub"]
+    identificador = str(datos.id)
+    anterior = agenda.obtener(identificador,sub)
+    if anterior and anterior["organizador"] == sub:
+        return detalle_agenda(identificador,sub)
+    campos = datos.campos()
+    seleccion = {str(v) for v in datos.invitados}
+    candidatas = await personas_agenda(request, usuario, datos.chat)
+    participantes = [p for p in candidatas if p["sub"] in seleccion]
+    if len(participantes) != len(seleccion):
+        raise HTTPException(422, "Selecciona integrantes disponibles de la conversación.")
+    mapa = {p["kc"]:p["nc"] for p in EQUIPO}
+    organizador = {"sub":sub,"nombre":usuario.get("nombre") or usuario["usuario"],
+                   "usuario_talk":mapa.get(usuario["usuario"],usuario["usuario"])}
+    participantes.insert(0, organizador)
+    _exigir_bot()
+    try:
+        intento, sala = agenda.preparar(identificador,sub,campos | {"chat":datos.chat},participantes)
+    except agenda.Conflicto as e:
+        raise HTTPException(409, str(e)) from None
+    if intento:
+        try:
+            # Esperar dentro del hilo permite liberar el borrador tras un fallo, incluso si se cerró la página.
+            await asyncio.to_thread(preparar_talk, identificador,intento,sala,datos.titulo,participantes)
+            agenda.publicar(identificador,intento)
+        except agenda.Conflicto as e:
+            agenda.liberar(identificador,intento)
+            raise HTTPException(409, str(e)) from None
+        except (urllib.error.URLError, OSError, ValueError, KeyError, RuntimeError) as e:
+            agenda.liberar(identificador,intento)
+            detalle = str(e) if isinstance(e, RuntimeError) else "No se pudo preparar la sala de Talk. Reintenta con este mismo formulario."
+            raise HTTPException(502,detalle) from None
+    return detalle_agenda(identificador,sub)
+
+
+@app.get("/api/calendario/reuniones/{identificador}")
+def ver_reunion_agenda(identificador: UUID, usuario: dict = Depends(cuenta_agenda)):
+    return detalle_agenda(str(identificador),usuario["sub"])
+
+
+def cambio_agenda(operacion, identificador, usuario, *args):
+    try:
+        operacion(identificador,usuario["sub"],*args)
+    except LookupError:
+        raise HTTPException(404,"Reunión no encontrada.") from None
+    except PermissionError:
+        raise HTTPException(403,"Tu cuenta no puede hacer ese cambio en la reunión.") from None
+    except agenda.Conflicto as e:
+        raise HTTPException(409,str(e)) from None
+    return detalle_agenda(identificador,usuario["sub"])
+
+
+@app.put("/api/calendario/reuniones/{identificador}")
+def editar_reunion_agenda(identificador: UUID, datos: EditarReunion, usuario: dict = Depends(cuenta_agenda)):
+    return cambio_agenda(agenda.editar,str(identificador),usuario,datos.version,datos.campos(permitir_iniciada=True))
+
+
+@app.post("/api/calendario/reuniones/{identificador}/cancelar")
+def cancelar_reunion_agenda(identificador: UUID, datos: VersionAgenda, usuario: dict = Depends(cuenta_agenda)):
+    return cambio_agenda(agenda.editar,str(identificador),usuario,datos.version)
+
+
+@app.put("/api/calendario/reuniones/{identificador}/respuesta")
+def responder_reunion_agenda(identificador: UUID, datos: RespuestaAgenda, usuario: dict = Depends(cuenta_agenda)):
+    return cambio_agenda(agenda.responder,str(identificador),usuario,datos.version,datos.respuesta)
+
+
+def archivo_agenda(evento):
+    return Response(agenda.icalendar(evento, evento["enlace"]), media_type="text/calendar; charset=utf-8",
+                    headers={"Content-Disposition":'attachment; filename="openpulse-reunion.ics"', "Cache-Control":"no-store"})
+
+
+@app.get("/api/calendario/reuniones/{identificador}/evento.ics")
+def descargar_reunion_agenda(identificador: UUID, usuario: dict = Depends(cuenta_agenda)):
+    evento = detalle_agenda(str(identificador),usuario["sub"])
+    if not evento["enlace"]:
+        raise HTTPException(409,"La reunión fue cancelada.")
+    return archivo_agenda(evento)
+
+
+@app.get("/api/calendario/proyectos/{identificador}")
+def ver_proyecto_agenda(identificador: UUID, usuario: dict = Depends(cuenta_agenda)):
+    evento = next((f for f in reuniones_proyecto(usuario["sub"]) if f["id"] == str(identificador)), None)
+    if not evento:
+        raise HTTPException(404,"Reunión de proyecto no encontrada.")
+    return evento
+
+
+@app.get("/api/calendario/proyectos/{identificador}/evento.ics")
+def descargar_proyecto_agenda(identificador: UUID, usuario: dict = Depends(cuenta_agenda)):
+    return archivo_agenda(ver_proyecto_agenda(identificador,usuario))
 
 
 @app.exception_handler(HTTPException)

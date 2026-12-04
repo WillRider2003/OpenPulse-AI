@@ -215,6 +215,7 @@ async function ejecutarOrdenContacto({modo, personas}) {
 }
 
 const TIPOS_BANDEJA = {
+  reuniones: ["Reunión", "calendar", "p"],
   mensajes: ["Mensajes de Talk", "msg", "b"],
   videollamadas: ["Videollamadas", "video", "p"],
   llamadas: ["Llamadas perdidas", "phone", "o"],
@@ -240,7 +241,14 @@ function pintarContadoresAvisos(cantidad) {
 }
 
 async function irAlAviso(n) {
-  if (n.seccion === "telefonia") location.hash = "#telefonia";
+  if (["calendario","calendario-proyecto"].includes(n.seccion)) {
+    const proyecto = n.seccion === "calendario-proyecto";
+    const destino = "#calendario/" + (proyecto ? "proyecto/" : "") + encodeURIComponent(n.sala);
+    if (location.hash === destino) abrirCalendario(n.sala, proyecto ? "proyecto" : "reunion");
+    else location.hash = destino;
+  }
+  else if (n.seccion === "proyectos") location.hash = "#proyectos";
+  else if (n.seccion === "telefonia") location.hash = "#telefonia";
   else if (n.seccion === "chat-video") {
     location.hash = "#chat-video";
     if (n.sala) {
@@ -303,7 +311,7 @@ async function cargarBandeja(pagina = 1) {
     const lista = $("#notiListado");
     lista.innerHTML = datos.notificaciones.map((n, indice) => {
       const [tipo, dibujo, tono] = TIPOS_BANDEJA[n.tipo] || TIPOS_BANDEJA.otros;
-      const destino = ["chat-video", "telefonia"].includes(n.seccion);
+      const destino = ["chat-video", "telefonia", "calendario", "calendario-proyecto", "proyectos"].includes(n.seccion);
       return `<li class="workspace-notice ${n.leida ? "" : "is-unread"}">
         <span class="ico ${tono}" aria-hidden="true">${icon(dibujo)}</span>
         <div><div class="workspace-notice-meta"><span>${tipo}</span><time>${esc(fechaAviso(n))}</time>${n.leida ? "" : '<span class="pill wait">Sin leer</span>'}</div>

@@ -148,3 +148,15 @@ El certificado de laboratorio, el modo de arranque de Keycloak y los puertos aux
 ## Continuidad y acceso privado
 
 La [guía de ExpoSTEM](docs/EXPOSTEM_Y_COMPARTIR.md) reúne el recorrido de invitación a acuerdo completado, la comprobación de la cola de comunicados y el perfil privado para Tailscale.
+
+## Calendario del equipo
+
+Desde **Calendario** o **Chat y video → Programar reunión**, un miembro elige el horario y los invitados. OpenPulse crea una sala privada de Talk y publica las invitaciones en la bandeja de cada cuenta. El calendario reúne esas citas y las fechas de los proyectos asignados. La hora que muestra el portal es la de Lima. Cada invitado puede responder, entrar a Talk y descargar la cita como archivo `.ics`.
+
+La bandeja muestra nuevas invitaciones, cambios, cancelaciones y el recordatorio de diez minutos cuando la reunión se programó con suficiente antelación. Las citas que descargues a un calendario externo se guardan como copias. Consulta OpenPulse para ver cambios posteriores. Para añadir a alguien a Talk, su cuenta debe estar disponible en Nextcloud.
+
+La prueba automatizada usa datos y almacenamiento temporales:
+
+```sh
+docker compose -p openpulse-lab run --rm --no-deps -T portal python - < portal/tests/calendario.py
+```

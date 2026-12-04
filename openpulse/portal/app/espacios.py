@@ -1,10 +1,15 @@
 """Datos de colaboración de OpenPulse, con acceso por identidad de Keycloak."""
 
+import datetime as dt
 import json
 import os
 import sqlite3
+import time
 from contextlib import closing, contextmanager
 from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import preferencias
 
 ARCHIVO = Path(os.environ.get("PORTAL_DATA_DIR", "/var/lib/openpulse")) / "espacios.sqlite3"
 EXTENSIONES = tuple(str(n) for n in range(1100, 1120))
@@ -35,6 +40,12 @@ def conexion():
             proyecto TEXT PRIMARY KEY REFERENCES proyectos(id), responsable TEXT,
             archivado INTEGER NOT NULL DEFAULT 0, reunion TEXT, version INTEGER NOT NULL DEFAULT 1
         );
+        CREATE TABLE IF NOT EXISTS avisos_reunion_proyecto (
+            proyecto TEXT NOT NULL REFERENCES proyectos(id), sub TEXT NOT NULL, version INTEGER NOT NULL,
+            tipo TEXT NOT NULL, inicio INTEGER NOT NULL, momento INTEGER NOT NULL, entregado INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY(proyecto,sub,version,tipo)
+        );
+        CREATE INDEX IF NOT EXISTS avisos_reunion_proyecto_pendientes ON avisos_reunion_proyecto(entregado,momento);
         CREATE TABLE IF NOT EXISTS actas (
             id TEXT PRIMARY KEY, proyecto TEXT NOT NULL REFERENCES proyectos(id), autor TEXT NOT NULL,
             titulo TEXT NOT NULL, url TEXT NOT NULL, contenido TEXT NOT NULL DEFAULT '{}', creada TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -145,6 +156,8 @@ def crear_proyecto(id_proyecto, nombre, descripcion, sala, documentos, equipo, r
         guardar_miembros(db, id_proyecto, equipo)
         db.execute("INSERT INTO proyecto_gestion(proyecto,responsable,reunion) VALUES (?,?,?)",
                    (id_proyecto, responsable, reunion))
+        if reunion:
+            avisar_reunion_proyecto(db, id_proyecto, 1, None, reunion, set(), {p["id"] for p in equipo})
 
 
 def historial_tarea(db, tarea, actor, cambio):
@@ -155,15 +168,15 @@ def historial_tarea(db, tarea, actor, cambio):
 def editar_proyecto(proyecto, campos, equipo, actor, *, confirmar, version, reasignar=None):
     with conexion() as db, db:
         db.execute("BEGIN IMMEDIATE")
-        previa = db.execute("""SELECT COALESCE(g.version,0) AS version FROM proyectos p
+        previa = db.execute("""SELECT COALESCE(g.version,0) AS version,g.reunion,COALESCE(g.archivado,0) AS archivado FROM proyectos p
             LEFT JOIN proyecto_gestion g ON p.id=g.proyecto WHERE p.id=?""", (proyecto,)).fetchone()
         if previa is None:
             raise LookupError
         if previa["version"] != version:
             raise ValueError("El proyecto cambió. Vuelve a cargar sus datos.")
         nuevos = {p["id"] for p in equipo}
-        retirados = [dict(f) for f in db.execute("SELECT sub,nombre FROM miembros WHERE proyecto=?", (proyecto,))
-                     if f["sub"] not in nuevos]
+        integrantes = [dict(f) for f in db.execute("SELECT sub,nombre FROM miembros WHERE proyecto=?", (proyecto,))]
+        retirados = [m for m in integrantes if m["sub"] not in nuevos]
         excluidos = {m["sub"] for m in retirados}
         afectadas = [dict(f) for f in db.execute("""SELECT t.id,t.accion,t.responsable,
             (SELECT nombre FROM miembros WHERE sub=t.responsable AND proyecto=a.proyecto) AS nombre
@@ -186,7 +199,55 @@ def editar_proyecto(proyecto, campos, equipo, actor, *, confirmar, version, reas
             ON CONFLICT(proyecto) DO UPDATE SET responsable=excluded.responsable,archivado=excluded.archivado,
                 reunion=excluded.reunion,version=excluded.version""",
                    (proyecto, campos["responsable"], campos["archivado"], campos["reunion"], version + 1))
+        previa_reunion = None if previa["archivado"] else previa["reunion"]
+        reunion = None if campos["archivado"] else campos["reunion"]
+        avisar_reunion_proyecto(db, proyecto, version+1, previa_reunion, reunion, {m["sub"] for m in integrantes}, nuevos)
         return {"retirados": retirados, "tareas": afectadas, "version": version + 1}
+
+
+def avisar_reunion_proyecto(db, proyecto, version, previa, actual, miembros_previos, miembros):
+    ahora = int(time.time())
+    db.executemany("DELETE FROM avisos_reunion_proyecto WHERE proyecto=? AND sub=? AND entregado=0",
+                   [(proyecto, sub) for sub in miembros_previos-miembros])
+    if previa != actual:
+        db.execute("DELETE FROM avisos_reunion_proyecto WHERE proyecto=? AND entregado=0", (proyecto,))
+    destinatarios = miembros if previa != actual else miembros-miembros_previos
+    if not destinatarios or not (actual or previa):
+        return
+    inicio = int(dt.datetime.fromisoformat(actual or previa).timestamp())
+    if inicio <= ahora:
+        return
+    tipo = "cancelada" if not actual else "actualizada" if previa and previa != actual else "invitacion"
+    db.executemany("INSERT INTO avisos_reunion_proyecto VALUES (?,?,?,?,?,?,0)",
+                   [(proyecto,sub,version,tipo,inicio,ahora) for sub in destinatarios])
+    if actual and inicio-600 > ahora:
+        db.executemany("INSERT INTO avisos_reunion_proyecto VALUES (?,?,?,'recordatorio',?,?,0)",
+                       [(proyecto,sub,version,inicio,inicio-600) for sub in destinatarios])
+
+
+def entregar_avisos_proyecto():
+    ahora = int(time.time())
+    with conexion() as db, db:
+        db.execute("""DELETE FROM avisos_reunion_proyecto WHERE (entregado=1 AND momento<?) OR
+            (tipo='recordatorio' AND inicio<=?)""", (ahora-7*86400, ahora))
+        pendientes = [tuple(f) for f in db.execute("""SELECT proyecto,sub,version,tipo FROM avisos_reunion_proyecto
+            WHERE entregado=0 AND momento<=? ORDER BY momento LIMIT 100""", (ahora,))]
+    for clave in pendientes:
+        with conexion() as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            fila = db.execute("""SELECT a.*,p.nombre FROM avisos_reunion_proyecto a JOIN proyectos p ON p.id=a.proyecto
+                JOIN miembros m ON m.proyecto=a.proyecto AND m.sub=a.sub WHERE a.proyecto=? AND a.sub=? AND a.version=?
+                AND a.tipo=? AND a.entregado=0""", clave).fetchone()
+            if not fila:
+                continue
+            fecha = dt.datetime.fromtimestamp(fila["inicio"], ZoneInfo("America/Lima")).strftime("%d/%m a las %H:%M")
+            titulos = {"invitacion":"Reunión de proyecto programada","actualizada":"Reunión de proyecto actualizada",
+                       "cancelada":"Reunión de proyecto cancelada","recordatorio":"Tu reunión de proyecto empieza pronto"}
+            origen = "agenda:proyecto:" + ":".join(map(str,clave))
+            seccion = "proyectos" if fila["tipo"] == "cancelada" else "calendario-proyecto"
+            preferencias.avisar(fila["sub"], [(origen,titulos[fila["tipo"]],f"{fila['nombre']} · {fecha} (Lima)",
+                                              seccion,fila["proyecto"],ahora)])
+            db.execute("UPDATE avisos_reunion_proyecto SET entregado=1 WHERE proyecto=? AND sub=? AND version=? AND tipo=?", clave)
 
 
 def acta_de(id_revision, autor):

@@ -2,6 +2,7 @@
 "use strict";
 
 const ICONOS = {
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18m-12 5h.01m6 0h.01m-6 3h.01"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',
   key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 8-8 2 2-2 2 1.5 1.5L18 12l-2-2-3 3"/>',
   bell: '<path d="M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/>',
@@ -39,9 +40,9 @@ const ICONOS = {
   mail: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
 };
 const PALETA = ["g", "b", "p", "o", "r"];
-const PAGINAS = { resumen: "Resumen", telefonia: "Telefonía", "chat-video": "Chat y video", nube: "Nube privada", asistente: "Asistente IA", operacion: "Operación y SLA", notificaciones: "Notificaciones", emergencias: "Emergencias", proyectos: "Proyectos y avisos", actas: "Actas de reunión", cuenta: "Mi perfil", admin: "Panel de administración" };
+const PAGINAS = { resumen: "Resumen", telefonia: "Telefonía", "chat-video": "Chat y video", nube: "Nube privada", asistente: "Asistente IA", operacion: "Operación y SLA", notificaciones: "Notificaciones", calendario: "Calendario", emergencias: "Emergencias", proyectos: "Proyectos y avisos", actas: "Actas de reunión", cuenta: "Mi perfil", admin: "Panel de administración" };
 const ADMIN_SECCIONES = {admin:"resumen", "admin-resumen":"resumen", "admin-usuarios":"usuarios", "admin-invitaciones":"usuarios", "admin-configuracion":"configuracion", "admin-auditoria":"auditoria", "admin-equipos":"equipos"};
-const VISTAS_MIEMBROS = new Set(["telefonia", "chat-video", "nube", "actas", "notificaciones", "proyectos"]);
+const VISTAS_MIEMBROS = new Set(["telefonia", "chat-video", "nube", "actas", "notificaciones", "calendario", "proyectos"]);
 
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -156,14 +157,15 @@ function menuAbierto(abierto) {
 const ENLACE_ACUERDO = /^proyectos\/([a-f0-9-]{36})\/([0-9]{1,10})$/;
 function ir() {
   const enlaceAcuerdo = location.hash.slice(1).match(ENLACE_ACUERDO);
-  let p = enlaceAcuerdo ? "proyectos" : location.hash.slice(1) || "resumen";
+  const enlaceAgenda = location.hash.slice(1).match(ENLACE_AGENDA);
+  let p = enlaceAcuerdo ? "proyectos" : enlaceAgenda ? "calendario" : location.hash.slice(1) || "resumen";
   if (S.yo?.administrador && VISTAS_MIEMBROS.has(p)) {
     p = "resumen";
     history.replaceState(null, "", "#resumen");
   }
   const esAdmin = Object.hasOwn(ADMIN_SECCIONES, p);
   const pagina = esAdmin ? (S.yo?.administrador ? "admin" : "resumen")
-    : Object.hasOwn(PAGINAS, p) && (!["notificaciones", "emergencias", "proyectos"].includes(p) || S.yo?.usuario?.sub) ? p : "resumen";
+    : Object.hasOwn(PAGINAS, p) && (!["notificaciones", "emergencias", "proyectos", "calendario"].includes(p) || S.yo?.usuario?.sub) ? p : "resumen";
   if (!S.cfg) return;
   const vista = pagina === "actas" ? "asistente" : pagina;
   $$("[data-page]").forEach((s) => s.classList.toggle("hidden", s.dataset.page !== vista));
@@ -180,6 +182,7 @@ function ir() {
   if (pagina === "operacion") cargarMonitoreo();
   if (pagina === "admin") seleccionarAdmin(ADMIN_SECCIONES[p]);
   if (pagina === "notificaciones") abrirBandeja();
+  if (pagina === "calendario") abrirCalendario(enlaceAgenda?.[2], enlaceAgenda?.[1] ? "proyecto" : "reunion");
   if (pagina === "emergencias") abrirEmergencias();
   if (pagina === "proyectos") abrirEspacios(enlaceAcuerdo);
   if (pagina === "actas") cargarProyectosActa();
@@ -324,6 +327,7 @@ async function iniciar() {
     setInterval(sincronizarPresencia, 15000);
   } else {
     iniciarNotificaciones();
+    iniciarCalendario();
     $("#inicioBuscar").onclick = async () => {
       const persona = await elegirContacto("chat");
       if (persona) await abrirChatContacto(persona);
@@ -1736,6 +1740,8 @@ function iniciarChatNativo() {
     if (r) { e.preventDefault(); resumirSala(r.dataset.resumirSala, r); }
     const x = e.target.closest("[data-borrar-msg]");
     if (x) { e.preventDefault(); borrarMensaje(x.dataset.borrarMsg, x); }
+    const programar = e.target.closest("[data-programar-sala]");
+    if (programar) abrirFormularioAgenda({chat:programar.dataset.programarSala});
     if (e.target.closest("[data-chat-volver]")) { e.preventDefault(); $("#chatApp").classList.remove("abierta"); $("#chatApp").scrollIntoView({ block: "start" }); }
   });
   cargarSalas();
@@ -1794,6 +1800,7 @@ function pintarCabecera() {
   $("#chatCab").innerHTML = `<button class="btn sm chat-volver" type="button" data-chat-volver title="Volver a las conversaciones" aria-label="Volver a las conversaciones">${icon("chev")}</button>
     <div class="who"><b>${esc(s.nombre)}</b>${sub}</div><div class="sp"></div>
     ${p?.ext ? `<button class="btn sm" type="button" data-llamar="${esc(p.ext)}" title="Llamar a ${esc(p.nombre)} (${esc(p.ext)})">${icon("phone")}Llamar</button>` : ""}
+    <button class="btn sm" type="button" data-programar-sala="${esc(s.token)}" aria-haspopup="dialog">${icon("calendar")}Programar reunión</button>
     <button class="btn sm" type="button" data-resumir-sala="${esc(s.token)}" title="La IA local redacta un resumen con acuerdos a partir del chat">${icon("spark")}Resumir con IA</button>
     <button class="btn sm mint" type="button" data-video-sala="${esc(s.token)}" title="${s.en_llamada ? "Unirme a la videollamada" : "Iniciar videollamada"}">${icon("video")}${s.en_llamada ? "Unirme a la videollamada" : "Videollamada"}</button>`;
 }
@@ -1875,6 +1882,7 @@ async function abrirSala(token) {
   $("#chatApp").classList.add("abierta");   // en el celular la conversación ocupa toda la tarjeta (como WhatsApp)
   if (matchMedia("(max-width: 760px)").matches) $("#chatApp").scrollIntoView({ block: "start" });
   CH.activa = token; CH.ultimo = 0; CH.ids.clear();
+  cargarAgendaChat(token);
   const gen = ++CH.gen;
   pintarSalas(); pintarCabecera();
   $("#chatMsgs").innerHTML = `<div class="crumbs" style="padding:16px">Cargando mensajes…</div>`;
