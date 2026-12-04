@@ -248,6 +248,8 @@ services:
         required: false
       - path: ./.env.admin
         required: false
+      - path: ./.env.correo
+        required: false
     volumes:
       - portal_data:/var/lib/openpulse
       - asterisk_grabaciones:/var/lib/openpulse-grabaciones

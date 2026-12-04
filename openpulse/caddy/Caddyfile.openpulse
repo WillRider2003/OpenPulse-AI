@@ -35,6 +35,9 @@ https://{$OPENPULSE_HOST}:9443, https://localhost:9443, https://caddy:9443 {
 
 https://{$OPENPULSE_HOST}:8445, https://localhost:8445, https://caddy:8445 {
 	tls internal
+	handle /interno/* {
+		respond 404
+	}
 	handle /ws {
 		reverse_proxy asterisk:8088
 	}

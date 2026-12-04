@@ -102,6 +102,7 @@ function seleccionarAdmin(tab) {
     usuarios: () => seleccionarGrupoUsuarios(location.hash === "#admin-invitaciones" ? "invitaciones" : "miembros"),
     configuracion: cargarPoliticaAdmin,
     auditoria: () => cargarLogsAdmin(1),
+    equipos: cargarEquiposAdmin,
   }[tab]);
 }
 

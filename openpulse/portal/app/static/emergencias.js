@@ -18,6 +18,19 @@ function iniciarEmergencias() {
                        aceptar:"Llamar"})) await marcar(extension);
   };
   $("#emergenciaReintentar").onclick = abrirEmergencias;
+  $("#emergenciaCaso").onchange = async evento => {
+    const select = evento.target;
+    const hilo = canalEmergencias.hilo;
+    if (!hilo) return;
+    select.disabled = true;
+    try {
+      await mutarCuenta("/api/admin/emergencias/" + encodeURIComponent(hilo) + "/estado", "PUT", {estado:select.value});
+    } catch (error) {
+      $("#emergenciaError").textContent = error.message;
+    } finally {
+      await abrirEmergencias();
+    }
+  };
   $("#emergenciaPrivada").onchange = () => { canalEmergencias.cambios = true; };
   $("#emergenciaPrivacidad").onsubmit = guardarPrivacidadEmergencias;
   $("#emergenciaEnviar").onsubmit = enviarEmergencia;
@@ -92,6 +105,10 @@ function pintarHilosEmergencias(hilos) {
     abrirEmergencias();
   };
   $("#emergenciaChatTitulo").textContent = activa ? activa.nombre : "Mensajes de emergencia";
+  const selector = $("#emergenciaCaso");
+  selector.disabled = !activa;
+  if (activa) selector.value = activa.estado || "nuevo";
+  pintarIncidente(activa);
 }
 
 function pintarMensajesEmergencias(mensajes) {
@@ -108,6 +125,17 @@ function pintarMensajesEmergencias(mensajes) {
   if (panel.innerHTML === html) return;
   panel.innerHTML = html;
   if (cercaDelFinal) panel.scrollTop = panel.scrollHeight;
+}
+
+function pintarIncidente(incidente) {
+  const estados = {nuevo:"Nuevo", atencion:"En atención", resuelto:"Resuelto"};
+  const detalles = [];
+  if (incidente?.estado) detalles.push(estados[incidente.estado]);
+  if (incidente?.primera_respuesta) {
+    const segundos = Math.max(0, incidente.primera_respuesta - incidente.inicio);
+    detalles.push(segundos < 60 ? `Primera respuesta en ${segundos} s` : `Primera respuesta en ${Math.floor(segundos/60)} min`);
+  }
+  $("#emergenciaCasoResumen").textContent = detalles.join(" · ");
 }
 
 function pintarBandejaVacia(vacia, detalle) {
@@ -140,7 +168,7 @@ async function abrirEmergencias() {
       if (!canalEmergencias.cambios) privacidad.checked = datos.privacidad;
       privacidad.disabled = $("#emergenciaPrivacidad button").disabled = canalEmergencias.guardando;
       pintarHilosEmergencias(datos.hilos);
-    }
+    } else pintarIncidente(datos.incidente);
     const puedeLeer = !S.yo.administrador || Boolean(canalEmergencias.hilo);
     if (!puedeLeer) return;
     const lectura = await api("/api/emergencias/mensajes" + consultaHiloEmergencia());

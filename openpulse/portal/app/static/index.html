@@ -6,7 +6,7 @@
   <title>OpenPulse AI · Portal</title>
   <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
   <script src="/static/theme.js"></script>
-  <link rel="stylesheet" href="/static/app.css?v=iconos-vista-general">
+  <link rel="stylesheet" href="/static/app.css?v=expostem">
 </head>
 <body>
 <a class="skip-link" href="#workspace">Saltar al contenido</a>
@@ -33,6 +33,7 @@
     <div class="nav-title">Administración</div>
     <nav class="nav" aria-label="Administración">
       <a href="#operacion" data-p="operacion"><svg class="i" data-i="chart"></svg>Operación y SLA</a>
+      <a href="#proyectos" data-p="proyectos" data-miembro class="hidden"><svg class="i" data-i="grid"></svg>Proyectos y avisos</a>
       <a href="#notificaciones" data-p="notificaciones" class="hidden"><svg class="i" data-i="bell"></svg>Notificaciones<span id="notiNavCount" class="workspace-count" hidden></span></a>
       <a href="#emergencias" data-p="emergencias" class="hidden"><svg class="i" data-i="alert"></svg>Emergencias</a>
       <a href="#cuenta" data-p="cuenta"><svg class="i" data-i="users"></svg>Mi perfil</a>
@@ -98,6 +99,11 @@
           <span><strong>Canal de emergencias</strong><small>Administración OpenPulse · extensión <span data-extension-emergencia></span></small></span>
           <svg class="i" data-i="chev" aria-hidden="true"></svg>
         </a>
+        <article class="card trabajo-acceso hidden" id="primerAccesoCard" data-miembro>
+          <span class="ico b"><svg class="i" data-i="pulse"></svg></span>
+          <div><h2>Prepara tu conexión</h2><p id="primerAccesoNota">Comprueba el micrófono, la cámara y el teléfono web.</p></div>
+          <button class="btn sm" type="button" data-iniciar-prueba><svg class="i" data-i="check"></svg>Prueba de conexión</button>
+        </article>
         <div class="dashboard-charts">
           <article class="card analytics-card">
             <header><h3>Disponibilidad actual</h3><p>Resultado de la última comprobación</p></header>
@@ -166,16 +172,45 @@
               <header class="emergency-pane-head">
                 <span class="ico g"><svg class="i" data-i="msg" aria-hidden="true"></svg></span>
                 <h2 id="emergenciaChatTitulo">Mensajes de emergencia</h2>
+                <label class="emergency-case hidden" id="emergenciaCasoCampo" data-gestion>Incidente
+                  <select class="in" id="emergenciaCaso" disabled><option value="nuevo">Nuevo</option><option value="atencion">En atención</option><option value="resuelto">Resuelto</option></select>
+                </label>
               </header>
               <div class="emergency-messages" id="emergenciaMensajes" role="log" aria-label="Mensajes de emergencia"></div>
               <form class="composer" id="emergenciaEnviar">
                 <textarea class="in" name="texto" rows="2" maxlength="1200" required aria-label="Mensaje de emergencia" placeholder="Describe la incidencia…" disabled></textarea>
                 <button class="btn mint" type="submit" disabled><svg class="i" data-i="send"></svg>Enviar</button>
               </form>
+              <p class="chat-notice" id="emergenciaCasoResumen" role="status"></p>
               <p class="chat-notice" id="emergenciaError" role="status"></p>
             </article>
           </div>
         </div>
+      </section>
+
+      <section class="hidden" data-page="proyectos" aria-labelledby="proyectosTitulo">
+        <header class="workspace-page-head"><div><h1 class="page" id="proyectosTitulo">Proyectos y avisos</h1><p class="lead">Reúne las conversaciones, acuerdos y avisos de tu equipo.</p></div>
+          <button class="btn sm" type="button" data-iniciar-prueba><svg class="i" data-i="pulse"></svg>Prueba de conexión</button></header>
+        <div class="trabajo-kpis" id="trabajoIndicadores" aria-label="Indicadores de trabajo"></div>
+        <p class="trabajo-recordatorio" id="trabajoRecordatorio" role="status"></p>
+        <div class="trabajo-columnas">
+          <div class="trabajo-columna">
+            <section class="card trabajo-card" aria-labelledby="proyectosListaTitulo">
+              <header class="card-h"><span class="ico b"><svg class="i" data-i="grid"></svg></span><h2 id="proyectosListaTitulo">Mis proyectos</h2></header>
+              <div class="card-b trabajo-proyectos" id="proyectosLista"></div>
+            </section>
+            <section class="card trabajo-card" aria-labelledby="trabajoAvisosTitulo">
+              <header class="card-h"><span class="ico o"><svg class="i" data-i="bell"></svg></span><h2 id="trabajoAvisosTitulo">Comunicados</h2></header>
+              <div class="card-b trabajo-avisos" id="trabajoAvisos"></div>
+            </section>
+          </div>
+          <section class="card trabajo-card" id="trabajoTareasPanel" aria-labelledby="trabajoTareasTitulo">
+            <header class="card-h"><span class="ico g"><svg class="i" data-i="check"></svg></span><div><h2 id="trabajoTareasTitulo">Mis tareas</h2><p id="trabajoContexto"></p></div>
+              <button class="btn sm hidden" id="trabajoMisTareas" type="button">Mis tareas</button></header>
+            <div class="card-b" id="trabajoTareas"></div>
+          </section>
+        </div>
+        <p class="workspace-feedback" id="trabajoEstado" role="status"></p>
       </section>
 
       <section data-page="notificaciones" class="hidden" aria-labelledby="notiTitle">
@@ -543,6 +578,8 @@
 
             <div class="card" style="margin-top:16px">
               <div class="card-b">
+                <label class="f" for="actaProyecto">Destino del acta aprobada</label>
+                <select class="in" id="actaProyecto"><option value="">Sala general de actas</option></select>
                 <label class="confirm"><input type="checkbox" id="revOk"><span><b>Revisé el borrador contra la fuente (audio o chat).</b> Nombres, fechas, responsables y acuerdos son correctos. Entiendo que el acta se publicará con mi nombre como revisor/a.</span></label>
                 <div style="display:flex;gap:10px;flex-wrap:wrap">
                   <button class="btn mint" id="pubOk" disabled><svg class="i" data-i="check"></svg>Aprobar y publicar en Talk</button>
@@ -605,6 +642,7 @@
           <button type="button" class="on" data-admin-tab="resumen" aria-pressed="true"><svg class="i" data-i="grid"></svg>Vista general</button>
           <button type="button" data-admin-tab="usuarios" aria-pressed="false"><svg class="i" data-i="users"></svg>Usuarios</button>
           <button type="button" data-admin-tab="configuracion" aria-pressed="false"><svg class="i" data-i="shield"></svg>Configuración</button>
+          <button type="button" data-admin-tab="equipos" aria-pressed="false"><svg class="i" data-i="users"></svg>Equipos</button>
           <button type="button" data-admin-tab="auditoria" aria-pressed="false"><svg class="i" data-i="file"></svg>Auditoría</button>
           </nav>
         </header>
@@ -653,7 +691,10 @@
         <article class="card admin-card hidden" data-admin-panel="usuarios">
           <div class="card-h admin-user-header">
             <div><h2>Directorio de usuarios</h2><p id="adminUserHelp">Cuentas que ya pertenecen al sistema.</p></div>
+            <div class="account-actions">
+            <button class="btn" id="adminAbrirLote" type="button" aria-haspopup="dialog"><svg class="i" data-i="upload"></svg>Invitar en lote</button>
             <button class="btn mint" id="adminAbrirInv" type="button" aria-haspopup="dialog"><svg class="i" data-i="plus"></svg>Invitar usuario</button>
+            </div>
           </div>
           <div class="admin-directory-views" aria-label="Vistas del directorio" role="group">
             <button class="btn" type="button" data-admin-grupo="miembros" aria-pressed="true">
@@ -712,6 +753,54 @@
           </section>
         </div>
 
+        <div class="hidden" data-admin-panel="equipos">
+          <div class="trabajo-kpis" id="gestionIndicadores" aria-label="Indicadores de equipos"></div>
+          <div class="trabajo-columnas">
+            <div class="trabajo-columna">
+              <section class="card admin-card trabajo-card">
+                <header class="card-h"><span class="ico b"><svg class="i" data-i="users"></svg></span><h2>Directorio y telefonía</h2></header>
+                <form class="card-b trabajo-form" id="equipoPersona">
+                  <label>Integrante<select class="in" name="sub" required></select></label>
+                  <div class="trabajo-form-doble"><label>Equipo<input class="in" name="equipo" maxlength="80"></label><label>Función<input class="in" name="funcion" maxlength="80"></label></div>
+                  <label class="trabajo-check"><input type="checkbox" name="telefono"> Habilitar extensión web</label>
+                  <p class="sub" id="equipoExtension"></p>
+                  <button class="btn mint" type="submit">Guardar ficha</button>
+                </form>
+              </section>
+              <section class="card admin-card trabajo-card">
+                <header class="card-h"><span class="ico p"><svg class="i" data-i="grid"></svg></span><h2>Proyectos</h2></header>
+                <form class="card-b trabajo-form" id="equipoProyecto">
+                  <label>Nombre<input class="in" name="nombre" maxlength="75" required></label>
+                  <label>Descripción<input class="in" name="descripcion" maxlength="300"></label>
+                  <label>Sala de Nextcloud Talk<input class="in" name="sala" type="url" placeholder="https://…/call/…"></label>
+                  <label>Carpeta de Nextcloud<input class="in" name="documentos" type="url" placeholder="https://…/apps/files?dir=…"></label>
+                  <fieldset><legend>Integrantes</legend><div class="trabajo-integrantes" id="proyectoIntegrantes"></div></fieldset>
+                  <p class="sub">Las salas y carpetas usan los permisos de Nextcloud.</p>
+                  <button class="btn mint" type="submit">Crear proyecto</button>
+                </form>
+              </section>
+            </div>
+            <div class="trabajo-columna">
+              <section class="card admin-card trabajo-card">
+                <header class="card-h"><span class="ico o"><svg class="i" data-i="mail"></svg></span><h2>Comunicados</h2></header>
+                <form class="card-b trabajo-form" id="equipoAviso">
+                  <label>Destinatarios<select class="in" name="proyecto"></select></label>
+                  <label>Asunto<input class="in" name="titulo" maxlength="120" required></label>
+                  <label>Mensaje<textarea class="in" name="mensaje" maxlength="3500" rows="3" required></textarea></label>
+                  <label class="trabajo-check"><input type="checkbox" name="email"> Enviar también por correo</label>
+                  <p class="sub" id="equipoSMTP"></p>
+                  <button class="btn mint" type="submit">Revisar destinatarios</button>
+                </form>
+                <div id="equipoAvisosHistorial" class="card-b trabajo-avisos"></div>
+              </section>
+              <section class="card admin-card trabajo-card">
+                <header class="card-h"><span class="ico g"><svg class="i" data-i="pulse"></svg></span><div><h2>Calidad por llamada</h2><p>Audio WebRTC · hasta 40 llamadas medidas</p></div></header>
+                <div class="card-b" id="equipoCalidad"></div>
+              </section>
+            </div>
+          </div>
+        </div>
+
         <article class="card admin-card hidden" data-admin-panel="auditoria">
           <div class="card-h admin-log-header">
             <div><h2>Registro de auditoría</h2><p>Actividad, accesos y cambios de estado. Retención de hasta seis meses.</p></div>
@@ -731,6 +820,37 @@
         </article>
       </section>
     </main>
+
+    <dialog class="portal-dialog operativo-dialog" id="loteDialog" aria-labelledby="loteTitulo">
+      <header class="dialog-head"><span class="ico b"><svg class="i" data-i="upload"></svg></span>
+        <div><h2 id="loteTitulo">Invitar en lote</h2><p>Una persona por fila con el formato Nombre | Apellido | Correo.</p></div>
+        <form method="dialog"><button class="btn sm dialog-close" aria-label="Cerrar lote">×</button></form>
+      </header>
+      <div class="card-b trabajo-form">
+        <label for="loteTexto">Lista de personas <small>Hasta 25 filas por lote.</small></label>
+        <textarea class="in" id="loteTexto" rows="5" maxlength="10000" placeholder="María | Núñez | maria@example.com"></textarea>
+        <label class="lote-upload">Cargar archivo de texto<input id="loteArchivo" type="file" accept=".txt,.csv,text/plain,text/csv"></label>
+        <div class="account-actions"><button class="btn" id="loteRevisar" type="button">Revisar lista</button><button class="btn mint" id="loteConfirmar" type="button" disabled>Crear cuentas y enviar</button></div>
+        <p id="loteEstado" class="sub" role="status"></p>
+        <div id="loteFilas" class="lote-filas"></div>
+      </div>
+    </dialog>
+
+    <dialog class="portal-dialog operativo-dialog" id="conexionDialog" aria-labelledby="conexionTitulo">
+      <header class="dialog-head"><span class="ico g"><svg class="i" data-i="pulse"></svg></span>
+        <div><h2 id="conexionTitulo">Prueba de conexión</h2><p>Comprueba tus dispositivos y el audio del portal.</p></div>
+        <form method="dialog"><button class="btn sm dialog-close" aria-label="Cerrar prueba">×</button></form>
+      </header>
+      <div class="card-b trabajo-form">
+        <ul class="conexion-lista">
+          <li><span>Micrófono</span><strong id="conexionMicro" aria-live="polite">Pendiente</strong><button class="btn sm" data-probar-dispositivo="audio" type="button">Probar</button></li>
+          <li><span>Cámara</span><strong id="conexionCamara" aria-live="polite">Pendiente</strong><button class="btn sm" data-probar-dispositivo="video" type="button">Probar</button></li>
+          <li><span>Teléfono web</span><strong id="conexionTelefono" aria-live="polite">Consultando</strong><button class="btn sm" id="conexionEco" type="button" disabled>Eco 600</button></li>
+        </ul>
+        <p class="sub" id="conexionEstado" role="status"></p>
+        <button class="btn mint" id="conexionListo" type="button">Marcar revisión completada</button>
+      </div>
+    </dialog>
 
     <dialog class="portal-dialog admin-guide" id="chatGuideDialog" aria-labelledby="chatGuideTitle">
       <header class="dialog-head">
@@ -811,9 +931,10 @@
   </div>
 </div>
 <script src="/static/vendor/jssip-3.10.1.min.js"></script>
-<script src="/static/admin.js?v=panel-seguimiento"></script>
+<script src="/static/admin.js?v=expostem"></script>
 <script src="/static/trabajo.js?v=canal-emergencias"></script>
-<script src="/static/emergencias.js?v=espacio-gestion"></script>
-<script src="/static/app.js?v=espacio-gestion"></script>
+<script src="/static/emergencias.js?v=expostem"></script>
+<script src="/static/espacios.js?v=expostem"></script>
+<script src="/static/app.js?v=expostem"></script>
 </body>
 </html>

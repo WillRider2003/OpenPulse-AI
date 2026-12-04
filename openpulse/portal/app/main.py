@@ -23,6 +23,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from contextlib import asynccontextmanager, suppress
+from pathlib import Path as RutaArchivo
 from threading import BoundedSemaphore
 from typing import Annotated, Literal
 from uuid import UUID
@@ -41,6 +42,8 @@ import auditoria
 import chat_pool
 import conversaciones
 import emergencias
+import espacios
+import seguridad_asistente
 import identidad_admin
 import llamadas
 import monitoreo
@@ -354,7 +357,7 @@ def yo(request: Request):
 def cuenta_portal(request: Request, usuario: dict = Depends(usuario_actual)):
     if not usuario.get("sub"):
         raise HTTPException(403, "Esta función requiere una cuenta de Keycloak.")
-    if request.method in {"POST", "PUT", "DELETE"}:
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
         sesion = sesion_actual(request)
         csrf = request.headers.get("X-CSRF-Token", "")
         if not hmac.compare_digest(csrf.encode(), sesion["csrf"].encode()):
@@ -493,7 +496,8 @@ class MensajeEmergencia(BaseModel):
 def estado_emergencias(usuario: dict = Depends(cuenta_portal)):
     administrador = identidad_admin.es_admin(usuario)
     return {"privacidad": emergencias.privacidad(), "extension": emergencias.EXTENSION,
-            "hilos": emergencias.hilos() if administrador else []}
+            "hilos": emergencias.hilos() if administrador else [],
+            "incidente": None if administrador else emergencias.incidente(usuario["sub"])}
 
 
 def hilo_emergencia(usuario, hilo):
@@ -532,13 +536,95 @@ def emergencia_pbx():
     return PlainTextResponse("1" if habilitado else "0", headers={"Cache-Control": "no-store"})
 
 
+def directorio_portal():
+    nombres = preferencias.nombres()
+    fichas = {p["usuario"]: p for p in espacios.directorio() if not sesiones.suspendida(p["sub"])}
+    equipo = []
+    for integrante in EQUIPO:
+        ficha = fichas.pop(integrante["kc"], {})
+        equipo.append({**integrante, "nombre": nombres.get(integrante["kc"], integrante["nombre"]),
+                       "rol": ficha.get("funcion") or integrante["rol"], "equipo": ficha.get("equipo", "")})
+    equipo.extend({"nc": p["usuario"], "kc": p["usuario"], "nombre": nombres.get(p["usuario"], p["nombre"]),
+                   "ext": p["extension"] if p["telefono"] else "", "rol": p["funcion"], "equipo": p["equipo"],
+                   "web_solo": True} for p in fichas.values())
+    return equipo
+
+
+@app.get("/api/espacios")
+def panel_espacios(usuario: dict = Depends(cuenta_portal)):
+    if identidad_admin.es_admin(usuario):
+        raise HTTPException(403, "Consulta los proyectos desde el panel de administración.")
+    sub = usuario["sub"]
+    return {"proyectos": espacios.proyectos(sub), "tareas": espacios.tareas(sub, propias=True),
+            "avisos": espacios.avisos(sub), "inicio_completado": espacios.inicio(sub)}
+
+
+@app.get("/api/espacios/{proyecto}")
+def ver_espacio(proyecto: UUID, usuario: dict = Depends(cuenta_portal)):
+    sub = usuario["sub"]
+    id_proyecto = str(proyecto)
+    if not espacios.es_miembro(id_proyecto, sub):
+        raise HTTPException(404, "Proyecto no encontrado.")
+    return {"tareas": espacios.tareas(sub, id_proyecto), "miembros": espacios.miembros(id_proyecto),
+            "actas": espacios.actas_proyecto(id_proyecto)}
+
+
+class ActualizarTarea(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    responsable: UUID | None = None
+    vencimiento: datetime.date | None = None
+    estado: Literal["pendiente", "completada"] | None = None
+
+
+@app.patch("/api/tareas/{identificador}", status_code=204)
+def actualizar_tarea(identificador: int, cambio: ActualizarTarea, usuario: dict = Depends(cuenta_portal)):
+    campos = cambio.model_dump(mode="json", exclude_unset=True)
+    if not campos or ("estado" in campos and not campos["estado"]):
+        raise HTTPException(422, "Indica un cambio válido.")
+    try:
+        cambiada = espacios.cambiar_tarea(identificador, usuario["sub"], campos)
+    except PermissionError:
+        raise HTTPException(403, "Solo la persona autorizada puede hacer ese cambio.") from None
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    if not cambiada:
+        raise HTTPException(404, "Tarea no encontrada.")
+    return Response(status_code=204)
+
+
+@app.put("/api/espacios/avisos/{aviso}", status_code=204)
+def marcar_comunicado(aviso: UUID, usuario: dict = Depends(cuenta_portal)):
+    if not espacios.leer_aviso(usuario["sub"], str(aviso)):
+        raise HTTPException(404, "Comunicado no encontrado.")
+    return Response(status_code=204)
+
+
+@app.put("/api/espacios/inicio")
+def completar_inicio(usuario: dict = Depends(cuenta_portal)):
+    return {"inicio_completado": espacios.inicio(usuario["sub"], completar=True)}
+
+
+@app.get("/api/diagnostico")
+def diagnostico_acceso(usuario: dict = Depends(cuenta_portal)):
+    ext = _mi_extension(usuario)
+    return {"extension": ext, "web": bool(ext and TURN_SECRET)}
+
+
+@app.get("/interno/telefonia/extension/{extension}", response_class=PlainTextResponse, include_in_schema=False)
+def permiso_extension(extension: str):
+    sub = espacios.telefono_activo(extension) if extension in espacios.EXTENSIONES else None
+    habilitada = sub and TURN_SECRET and not sesiones.suspendida(sub)
+    return PlainTextResponse("1" if habilitada else "0", headers={"Cache-Control": "no-store"})
+
+
 @app.get("/api/config")
 def config(usuario: dict = Depends(usuario_actual)):
     administrador = identidad_admin.es_admin(usuario)
     nombres = preferencias.nombres()
-    equipo = [{**p, "nombre": nombres.get(p["kc"], p["nombre"])} for p in EQUIPO]
+    equipo = directorio_portal()
+    existentes = {p["kc"] for p in equipo}
     invitados = [{"nc": i["usuario"], "kc": i["usuario"], "nombre": nombres.get(i["usuario"], i["nombre"])}
-                 for i in preferencias.invitaciones().values() if i["enviada"]]
+                 for i in preferencias.invitaciones().values() if i["activada"] and i["usuario"] not in existentes]
     return {
         "host": HOST_IP,
         "sip": {"udp": f"{HOST_IP}:5070", "tls": f"{HOST_IP}:5061", "eco": "600",
@@ -718,8 +804,29 @@ async def chat(request: Request, consulta: chat_pool.Consulta, usuario: dict = D
     if consulta.modo == "externo" and not politica["ia_externa"]:
         raise HTTPException(403, "IA externa deshabilitada por el administrador.")
     ndjson = "application/x-ndjson" in request.headers.get("accept", "")
+    pregunta = consulta.mensajes[-1].content
+    sub = usuario.get("sub")
+    datos_tareas = None
+    consulta_normal = admin_api.texto_busqueda(pregunta).strip(" ¿?¡!.,")
+    if sub and not identidad_admin.es_admin(usuario) and not seguridad_asistente.bloqueo(pregunta) and re.fullmatch(
+            r"(?:que tareas tengo(?: pendientes)?|mis tareas(?: pendientes)?|que me toca hacer|que quedo pendiente para mi)",
+            consulta_normal):
+        datos_tareas = [t for t in espacios.tareas(sub, propias=True) if t["estado"] == "pendiente"][:8]
 
     async def flujo():
+        if datos_tareas is not None:
+            lineas = [f"- {t['accion']} ({t['proyecto_nombre']}, {t['vencimiento'] or 'sin fecha'}). "
+                      f"Fuente: {t['titulo']}." for t in datos_tareas]
+            texto = "\n".join(lineas) if lineas else "No tienes tareas pendientes asignadas."
+            texto += "\n\n[Ver mis tareas y fuentes](#proyectos)"
+            eventos = [{"tipo": "proveedor", "nombre": "Mis tareas de OpenPulse", "externo": False},
+                       {"tipo": "texto", "texto": texto}, {"tipo": "fin"}]
+            if ndjson:
+                for evento in eventos:
+                    yield json.dumps(evento, ensure_ascii=False) + "\n"
+            else:
+                yield texto
+            return
         proveedor = ""
         async for evento in chat_pool.responder(CHAT_POOL, consulta, administrador=identidad_admin.es_admin(usuario),
                                                 local=politica["ia_local"], externo=politica["ia_externa"]):
@@ -874,6 +981,7 @@ class AcuerdoPublicable(BaseModel):
     responsable: str = Field(default="", max_length=300)
     fecha: str = Field(default="", max_length=150)
     cita: str = Field(default="", max_length=1500)
+    marca_s: float | None = Field(default=None, ge=0, le=86400)
 
 
 class ActaPublicable(BaseModel):
@@ -889,10 +997,12 @@ class Publicacion(BaseModel):
     transcripcion: str = Field(default="", max_length=100000)
     titulo: str = Field(default="Reunión", max_length=120)
     revisado: bool = Field(default=False, strict=True)
+    proyecto: UUID | None = None
+    revision: UUID | None = None
 
 
 @app.post("/api/actas/publicar")
-async def publicar_acta(cuerpo: Publicacion, usuario: dict = Depends(miembro_comunicaciones)):
+async def publicar_acta(cuerpo: Publicacion, request: Request, usuario: dict = Depends(miembro_comunicaciones)):
     acta = cuerpo.acta.model_dump()
     modo = cuerpo.modo
     transcripcion = cuerpo.transcripcion
@@ -901,6 +1011,21 @@ async def publicar_acta(cuerpo: Publicacion, usuario: dict = Depends(miembro_com
         raise HTTPException(422, "El resumen del acta es obligatorio")
     if modo == "aprobada" and not cuerpo.revisado:
         raise HTTPException(400, "Para aprobar, confirma que revisaste el acta contra el audio")
+    if cuerpo.proyecto is not None:
+        cuenta_portal(request, usuario)
+        proyecto, sub = str(cuerpo.proyecto), usuario["sub"]
+        if modo != "aprobada" or not cuerpo.revision:
+            raise HTTPException(422, "Aprueba el acta antes de adjuntarla al proyecto.")
+        if not espacios.es_miembro(proyecto, sub):
+            raise HTTPException(404, "Proyecto no encontrado.")
+        revision = str(cuerpo.revision)
+        try:
+            nueva = espacios.importar_acta(revision, proyecto, sub, titulo, acta)
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from None
+        if nueva:
+            auditoria.registrar("Portal", "Acta aprobada en proyecto", usuario["usuario"], detalle=proyecto)
+        return {"ok": True, "proyecto": proyecto, "revision": revision, "url": "/portal#proyectos"}
     if not NC_BOT_PASSWORD:
         raise HTTPException(500, "Falta NC_BOT_PASSWORD en el contenedor del portal")
     if transcripcion:  # recalcula el respaldo por si el revisor edito las citas
@@ -924,6 +1049,47 @@ async def publicar_acta(cuerpo: Publicacion, usuario: dict = Depends(miembro_com
     ruta = f"/call/{token}"
     return {"ok": True, "sala": TALK_ROOM_NAME, "url": f"{NC_HTTPS}{ruta}",
             "url_acceso": acceso_nextcloud(ruta)}
+
+
+_AUDIO_ACTAS = RutaArchivo(os.environ.get("PORTAL_DATA_DIR", "/var/lib/openpulse")) / "actas-audio"
+_MIME_ACTAS = {"wav": "audio/wav", "mp3": "audio/mpeg", "m4a": "audio/mp4", "ogg": "audio/ogg",
+               "webm": "audio/webm", "flac": "audio/flac", "aac": "audio/aac", "mp4": "audio/mp4"}
+
+
+@app.put("/api/actas/{revision}/audio", status_code=204)
+async def audio_acta_subir(revision: UUID, audio: UploadFile = File(...), usuario: dict = Depends(cuenta_portal)):
+    acta = espacios.acta_de(str(revision), usuario["sub"])
+    if not acta or not espacios.es_miembro(acta["proyecto"], usuario["sub"]):
+        raise HTTPException(404, "Acta no encontrada.")
+    extension = (audio.filename or "").rpartition(".")[2].lower()
+    if extension not in _MIME_ACTAS:
+        raise HTTPException(422, "Selecciona un audio compatible.")
+    datos = await audio.read(MAX_AUDIO_MB * 1048576 + 1)
+    if not datos or len(datos) > MAX_AUDIO_MB * 1048576:
+        raise HTTPException(413, "El audio supera el límite o está vacío.")
+    _AUDIO_ACTAS.mkdir(mode=0o700, parents=True, exist_ok=True)
+    destino = _AUDIO_ACTAS / f"{revision}.{extension}"
+    temporal = _AUDIO_ACTAS / f"{revision}.{secrets.token_hex(8)}.tmp"
+    try:
+        with os.fdopen(os.open(temporal, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as salida:
+            salida.write(datos)
+        os.replace(temporal, destino)
+    finally:
+        temporal.unlink(missing_ok=True)
+    return Response(status_code=204)
+
+
+@app.get("/api/actas/{revision}/audio")
+def audio_acta_leer(revision: UUID, usuario: dict = Depends(cuenta_portal)):
+    with espacios.conexion() as db:
+        fila = db.execute("""SELECT a.id FROM actas a JOIN miembros m ON a.proyecto=m.proyecto
+                             WHERE a.id=? AND m.sub=?""", (str(revision), usuario["sub"])).fetchone()
+    if fila:
+        for extension, tipo in _MIME_ACTAS.items():
+            archivo = _AUDIO_ACTAS / f"{revision}.{extension}"
+            if archivo.is_file():
+                return FileResponse(archivo, media_type=tipo)
+    raise HTTPException(404, "Audio no disponible.")
 
 
 # ------------------------------------------------------------------ Talk: salas y presencia
@@ -1056,7 +1222,7 @@ async def presencia(_: dict = Depends(usuario_actual)):
     ubicaciones = await estados_nextcloud()
     portal = await asyncio.to_thread(sesiones.presencia)
     miembros = {}
-    for persona in EQUIPO:
+    for persona in directorio_portal():
         nc = persona["nc"]
         actividad = next((portal[alias] for alias in (persona["kc"], nc) if alias in portal), None)
         informado = (ubicaciones or {}).get(nc, {})
@@ -1089,7 +1255,11 @@ GRAB_DIAS = int(os.environ.get("GRABACIONES_DIAS", "7"))   # retencion: se borra
 
 
 def _mi_extension(usuario: dict) -> str:
-    return next((p["ext"] for p in EQUIPO if usuario.get("usuario") in (p["kc"], p["nc"])), "")
+    ext = next((p["ext"] for p in EQUIPO if usuario.get("usuario") in (p["kc"], p["nc"])), "")
+    if ext or not usuario.get("sub"):
+        return ext
+    ficha = espacios.asignacion(usuario["sub"])
+    return ficha["extension"] if ficha and ficha["telefono"] else ""
 
 
 def _grabacion_permitida(nombre: str, usuario: dict):

@@ -73,6 +73,11 @@ def configurar(minutos, ia_local, ia_externa):
         db.execute("DELETE FROM sesiones WHERE vence <= ?", (int(time.time()),))
 
 
+def suspendida(sub):
+    with closing(_db()) as db:
+        return bool(db.execute("SELECT 1 FROM suspendidos WHERE sub=?", (sub,)).fetchone())
+
+
 def suspender(sub, suspendida):
     with closing(_db()) as db, db:
         if suspendida:

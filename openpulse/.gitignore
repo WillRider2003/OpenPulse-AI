@@ -6,3 +6,4 @@ caddy/caddy_root_ca.crt
 .openpulse-cambio-ip.json
 /.env.chat
 /.env.admin
+/.env.correo

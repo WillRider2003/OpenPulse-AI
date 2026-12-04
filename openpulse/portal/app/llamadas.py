@@ -14,6 +14,15 @@ from pydantic import BaseModel, ConfigDict, Field
 ARCHIVO = Path(os.environ.get("PORTAL_DATA_DIR", "/var/lib/openpulse")) / "llamadas.sqlite3"
 
 
+class CalidadWebRTC(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    muestras: int = Field(ge=1, le=50000)
+    paquetes: int = Field(ge=1, le=100000000)
+    jitter_ms: float | None = Field(default=None, ge=0, le=10000)
+    perdida_pct: float = Field(ge=0, le=100)
+    rtt_ms: float | None = Field(default=None, ge=0, le=60000)
+
+
 class Llamada(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: UUID
@@ -21,6 +30,7 @@ class Llamada(BaseModel):
     resultado: Literal["contestada", "perdida", "sin_conexion"]
     contacto: str = Field(min_length=1, max_length=120)
     duracion: int = Field(ge=0, le=86400)
+    calidad: CalidadWebRTC | None = None
 
 
 def _db():
@@ -63,3 +73,12 @@ def registrar(propietario, llamada):
         db.execute("""DELETE FROM llamadas WHERE propietario = ? AND id NOT IN (
             SELECT id FROM llamadas WHERE propietario = ? ORDER BY fecha DESC, id DESC LIMIT 50
         )""", (propietario, propietario))
+
+
+def diagnosticos():
+    with closing(_db()) as db:
+        filas = db.execute("""SELECT id, fecha, payload FROM llamadas
+            WHERE json_type(payload, '$.calidad')='object'
+            ORDER BY fecha DESC LIMIT 40""").fetchall()
+    return [{"referencia": id_llamada[:8], "fecha": fecha, **json.loads(payload)["calidad"]}
+            for id_llamada, fecha, payload in filas]

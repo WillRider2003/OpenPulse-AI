@@ -31,6 +31,15 @@ def _db():
             texto TEXT NOT NULL, fecha INTEGER NOT NULL DEFAULT (unixepoch())
         );
         CREATE INDEX IF NOT EXISTS mensajes_hilo_id ON mensajes(hilo, id);
+        CREATE TABLE IF NOT EXISTS incidentes (
+            sub TEXT PRIMARY KEY, estado TEXT NOT NULL DEFAULT 'nuevo',
+            inicio INTEGER NOT NULL DEFAULT(unixepoch()), primera_respuesta INTEGER,
+            responsable TEXT NOT NULL DEFAULT ''
+        );
+        INSERT OR IGNORE INTO incidentes(sub,inicio,primera_respuesta)
+            SELECT hilo,MIN(fecha),MIN(CASE WHEN administracion=1 THEN fecha END)
+            FROM mensajes GROUP BY hilo;
+
     """)
     return db
 
@@ -52,9 +61,10 @@ def configurar(activa):
 def hilos():
     with closing(_db()) as db:
         return [dict(fila) for fila in db.execute("""
-            SELECT h.sub AS id, h.nombre, h.usuario, MAX(m.id) AS ultimo
-            FROM hilos h JOIN mensajes m ON m.hilo = h.sub
-            GROUP BY h.sub ORDER BY ultimo DESC
+            SELECT h.sub AS id, h.nombre, h.usuario, MAX(m.id) AS ultimo,
+                i.estado,i.inicio,i.primera_respuesta,i.responsable
+            FROM hilos h JOIN mensajes m ON m.hilo = h.sub JOIN incidentes i ON i.sub=h.sub
+            GROUP BY h.sub ORDER BY i.estado='resuelto', ultimo DESC
         """)]
 
 
@@ -79,6 +89,23 @@ def enviar(hilo, usuario, texto, administrador):
             db.execute("""INSERT INTO hilos VALUES (?, ?, ?)
                 ON CONFLICT(sub) DO UPDATE SET usuario=excluded.usuario, nombre=excluded.nombre""",
                 (hilo, usuario["usuario"], usuario["nombre"]))
+            db.execute("""INSERT INTO incidentes(sub) VALUES (?) ON CONFLICT(sub) DO UPDATE SET
+                estado='nuevo',inicio=unixepoch(),primera_respuesta=NULL,responsable='' WHERE estado='resuelto'""", (hilo,))
+        if administrador:
+            db.execute("""UPDATE incidentes SET primera_respuesta=COALESCE(primera_respuesta,unixepoch()),
+                estado=CASE WHEN estado='nuevo' THEN 'atencion' ELSE estado END,
+                responsable=CASE WHEN responsable='' THEN ? ELSE responsable END WHERE sub=?""", (usuario["usuario"], hilo))
         db.execute("INSERT INTO mensajes(hilo, administracion, texto) VALUES (?, ?, ?)",
                    (hilo, administrador, texto))
     return True
+
+def incidente(sub):
+    with closing(_db()) as db:
+        fila = db.execute("SELECT estado,inicio,primera_respuesta FROM incidentes WHERE sub=?", (sub,)).fetchone()
+    return dict(fila) if fila else None
+
+
+def cambiar_estado(sub, nuevo, actor):
+    with closing(_db()) as db, db:
+        return bool(db.execute("UPDATE incidentes SET estado=?,responsable=? WHERE sub=?",
+                               (nuevo, actor, sub)).rowcount)

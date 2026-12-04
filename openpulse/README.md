@@ -117,3 +117,30 @@ El certificado de laboratorio, el modo de arranque de Keycloak y los puertos aux
 - [Docker Desktop](https://docs.docker.com/desktop/)
 - [Keycloak y proxy inverso](https://www.keycloak.org/server/reverseproxy)
 - [Nextcloud OpenID Connect](https://github.com/nextcloud/user_oidc)
+
+### Prueba de ExpoSTEM
+
+- **Administración → Usuarios → Invitar en lote.** Pega hasta 25 líneas con el formato
+  `Nombre | Apellido | Correo`. Revisa los usuarios propuestos y confirma. Keycloak genera
+  una clave provisional y envía un enlace de activación de 24 horas para verificar el correo,
+  elegir la contraseña y configurar el segundo factor. Las claves provisionales no se envían
+  por correo. Si falla algún envío, se puede reintentar desde Invitaciones.
+- **Administración → Equipos.** Asigna equipo, función y, si corresponde, una extensión web
+  del 1100 al 1119. Selecciona los miembros de un proyecto y añade sus enlaces de Nextcloud.
+  El proyecto controla quién ve el espacio en el portal. La sala y la carpeta mantienen
+  sus permisos de Nextcloud.
+- **Actas → Destino del acta.** Selecciona un proyecto, confirma la revisión y aprueba.
+  En Proyectos, el autor del acta puede asignar los acuerdos a un integrante y fijar
+  el vencimiento. El integrante puede completar sus tareas, ver los próximos vencimientos y
+  preguntar al asistente «¿Qué tareas tengo pendientes?». Si se adjuntó el audio, el acuerdo
+  permite reproducir la fuente disponible para los integrantes del proyecto.
+- **Administración → Equipos → Comunicados.** Publica en el portal para todo el equipo
+  activo o solo para integrantes de un proyecto. El envío por correo es opcional y usa una
+  conexión SMTP con STARTTLS. Configura `.env.correo` en la raíz del proyecto con
+  `OPENPULSE_CORREO_HOST`, `OPENPULSE_CORREO_REMITENTE`, `OPENPULSE_CORREO_PUERTO` (587
+  por defecto) y, si el servidor lo exige, `OPENPULSE_CORREO_USUARIO` y `OPENPULSE_CORREO_CLAVE`.
+  Recrea el servicio portal para aplicar la configuración. Las invitaciones usan el SMTP
+  de Keycloak. «Aceptado por SMTP» indica que el servidor aceptó el mensaje para procesarlo.
+- **Prueba de conexión y Emergencias.** El miembro puede comprobar micrófono, cámara,
+  registro SIP y eco 600. Administración puede consultar mediciones de las llamadas WebRTC
+  y gestionar el estado y la primera respuesta de los incidentes.

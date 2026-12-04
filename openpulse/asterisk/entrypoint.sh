@@ -97,9 +97,52 @@ type=aor
 max_contacts=1
 remove_existing=yes
 """)
+    contextos = Path("/etc/asterisk/openpulse-equipos.conf")
+    with destino.open("a") as config, contextos.open("w") as rutas:
+        for numero in range(1100, 1120):
+            ext = str(numero)
+            firma = hmac.digest(secreto.encode(), f"sip-web:{ext}".encode(), "sha256")
+            clave = base64.b64encode(firma).decode()[:24].translate(str.maketrans("+/=", "xxx"))
+            config.write(f"""
+[w{ext}]
+type=endpoint
+context=equipo-web-{ext}
+allow_transfer=no
+disallow=all
+allow=ulaw
+webrtc=yes
+dtls_auto_generate_cert=yes
+direct_media=no
+rtp_symmetric=yes
+force_rport=yes
+rewrite_contact=yes
+tos_audio=ef
+cos_audio=5
+auth=w{ext}
+aors=w{ext}
+callerid="OpenPulse {ext}" <{ext}>
+[w{ext}]
+type=auth
+auth_type=userpass
+username=w{ext}
+password={clave}
+[w{ext}]
+type=aor
+max_contacts=1
+remove_existing=yes
+""")
+            rutas.write(f"""
+[equipo-web-{ext}]
+exten => _X.,1,Set(CURLOPT(conntimeout)=2)
+ same => n,Set(CURLOPT(httptimeout)=3)
+ same => n,GotoIf($["${{CURL(http://portal:8000/interno/telefonia/extension/{ext})}}" = "1"]?permitir)
+ same => n,Hangup(21)
+ same => n(permitir),Goto(internos,${{EXTEN}},1)
+""")
 PYTHON
     chown asterisk:asterisk /etc/asterisk/pjsip.conf
     chmod 600 /etc/asterisk/pjsip.conf
+    if [ -e /etc/asterisk/openpulse-equipos.conf ]; then chown asterisk:asterisk /etc/asterisk/openpulse-equipos.conf; fi
     umask 022
 fi
 

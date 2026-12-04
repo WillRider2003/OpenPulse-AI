@@ -39,9 +39,9 @@ const ICONOS = {
   mail: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
 };
 const PALETA = ["g", "b", "p", "o", "r"];
-const PAGINAS = { resumen: "Resumen", telefonia: "Telefonía", "chat-video": "Chat y video", nube: "Nube privada", asistente: "Asistente IA", operacion: "Operación y SLA", notificaciones: "Notificaciones", emergencias: "Emergencias", actas: "Actas de reunión", cuenta: "Mi perfil", admin: "Panel de administración" };
-const ADMIN_SECCIONES = {admin:"resumen", "admin-resumen":"resumen", "admin-usuarios":"usuarios", "admin-invitaciones":"usuarios", "admin-configuracion":"configuracion", "admin-auditoria":"auditoria"};
-const VISTAS_MIEMBROS = new Set(["telefonia", "chat-video", "nube", "actas", "notificaciones"]);
+const PAGINAS = { resumen: "Resumen", telefonia: "Telefonía", "chat-video": "Chat y video", nube: "Nube privada", asistente: "Asistente IA", operacion: "Operación y SLA", notificaciones: "Notificaciones", emergencias: "Emergencias", proyectos: "Proyectos y avisos", actas: "Actas de reunión", cuenta: "Mi perfil", admin: "Panel de administración" };
+const ADMIN_SECCIONES = {admin:"resumen", "admin-resumen":"resumen", "admin-usuarios":"usuarios", "admin-invitaciones":"usuarios", "admin-configuracion":"configuracion", "admin-auditoria":"auditoria", "admin-equipos":"equipos"};
+const VISTAS_MIEMBROS = new Set(["telefonia", "chat-video", "nube", "actas", "notificaciones", "proyectos"]);
 
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -161,7 +161,7 @@ function ir() {
   }
   const esAdmin = Object.hasOwn(ADMIN_SECCIONES, p);
   const pagina = esAdmin ? (S.yo?.administrador ? "admin" : "resumen")
-    : Object.hasOwn(PAGINAS, p) && (!["notificaciones", "emergencias"].includes(p) || S.yo?.usuario?.sub) ? p : "resumen";
+    : Object.hasOwn(PAGINAS, p) && (!["notificaciones", "emergencias", "proyectos"].includes(p) || S.yo?.usuario?.sub) ? p : "resumen";
   if (!S.cfg) return;
   const vista = pagina === "actas" ? "asistente" : pagina;
   $$("[data-page]").forEach((s) => s.classList.toggle("hidden", s.dataset.page !== vista));
@@ -178,6 +178,8 @@ function ir() {
   if (pagina === "admin") seleccionarAdmin(ADMIN_SECCIONES[p]);
   if (pagina === "notificaciones") abrirBandeja();
   if (pagina === "emergencias") abrirEmergencias();
+  if (pagina === "proyectos") abrirEspacios();
+  if (pagina === "actas") cargarProyectosActa();
   if (pagina === "telefonia") { cargarLlamadas(); cargarGrabaciones(); }
   if (pagina === "resumen" || pagina === "telefonia" || pagina === "chat-video") sincronizarPresencia();
   if (pagina === "chat-video") { cargarReunionesHoy(); cargarSalas(); }
@@ -307,6 +309,7 @@ async function iniciar() {
   $("#callPrev").onclick = () => cargarLlamadas(paginaLlamadas - 1);
   $("#callNext").onclick = () => cargarLlamadas(paginaLlamadas + 1);
   iniciarPerfil();
+  iniciarEspacios();
   iniciarEmergencias();
   iniciarTelefono();
   if (S.yo.administrador) {
@@ -386,13 +389,14 @@ function miExtension() {
 }
 
 function pintarDirectorio() {
-  const mia = miExtension();
+  const usuario = S.yo.usuario.usuario;
   const filas = S.cfg.equipo.map((p, i) => {
     const tono = PALETA[i % PALETA.length];
+    const propia = [p.kc,p.nc].includes(usuario);
     return `<div class="row"><div class="av pastel ${tono}">${esc(iniciales(p.nombre))}<span class="pres-dot" data-pres-dot="${esc(p.nc)}" style="background:var(--muted)" aria-hidden="true"></span></div>
-      <div class="who"><b>${esc(p.nombre)}${p.ext === mia ? '<span class="me">TÚ</span>' : ""}</b><span>${esc(p.rol)} · <span class="pres-inline" data-pres-txt="${esc(p.nc)}">Consultando…</span></span></div>
-      <span class="ext">${esc(p.ext)}</span>
-      ${S.yo.administrador ? "" : `<button class="btn sm" data-llamar="${esc(p.ext)}" ${p.ext === mia ? 'style="visibility:hidden"' : ""}>${icon("phone")}Llamar</button>`}</div>`;
+      <div class="who"><b>${esc(p.nombre)}${propia ? '<span class="me">TÚ</span>' : ""}</b><span>${esc(p.rol)} · <span class="pres-inline" data-pres-txt="${esc(p.nc)}">Consultando…</span></span></div>
+      ${p.ext ? `<span class="ext">${esc(p.ext)}</span>` : ""}
+      ${S.yo.administrador || propia || !p.ext ? "" : `<button class="btn sm" data-llamar="${esc(p.ext)}">${icon("phone")}Llamar</button>`}</div>`;
   }).join("");
   $("#dirResumen").innerHTML = filas;
   $("#dirTel").innerHTML = filas;
@@ -901,6 +905,26 @@ function elegirArchivo(f) {
   $("#dropName").innerHTML = `${icon("check")} <b>${esc(f.name)}</b> · ${(f.size / 1048576).toFixed(1)} MB`;
 }
 
+async function cargarProyectosActa() {
+  if (!S.yo?.usuario?.sub) return;
+  const selector = $("#actaProyecto");
+  const previa = selector.value;
+  try {
+    const {proyectos} = await api("/api/espacios");
+    selector.replaceChildren(new Option("Sala general de actas", ""),
+                             ...proyectos.map(p => new Option(p.nombre, p.id)));
+    if ([...selector.options].some(o => o.value === previa)) selector.value = previa;
+  } catch { /* El flujo habitual de actas sigue disponible. */ }
+}
+
+function segundosCita(cita) {
+  const buscada = norm(cita);
+  const segmento = buscada && S.acta.segmentos.find(s => norm(s.text).includes(buscada));
+  if (!segmento || !/^\d+:\d{2}:\d{2}$/.test(segmento.start || "")) return null;
+  const [h,m,s] = segmento.start.split(":").map(Number);
+  return h*3600 + m*60 + s;
+}
+
 function iniciarActas() {
   const drop = $("#drop"), fileIn = $("#fileIn");
   drop.onclick = () => fileIn.click();
@@ -1100,13 +1124,33 @@ async function publicar(modo) {
   msg.className = "alert hidden";
   $("#pubOk").disabled = $("#pubDraft").disabled = true;
   try {
-    const r = await api("/api/actas/publicar", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ acta, modo, revisado: $("#revOk").checked, titulo: S.acta.titulo, transcripcion: S.acta.transcripcion }),
+    const proyecto = modo === "aprobada" ? $("#actaProyecto").value : "";
+    const datos = {acta, modo, revisado:$("#revOk").checked, titulo:S.acta.titulo, transcripcion:S.acta.transcripcion};
+    if (proyecto) {
+      datos.proyecto = proyecto;
+      S.acta.revision ||= idChat();
+      datos.revision = S.acta.revision;
+      datos.acta = {...acta, acuerdos:acta.acuerdos.map(a => ({...a, marca_s:segundosCita(a.cita)}))};
+    }
+    const r = proyecto ? await mutarCuenta("/api/actas/publicar", "POST", datos) : await api("/api/actas/publicar", {
+      method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(datos),
     });
+    let estadoAudio = "";
+    if (r.revision && A.archivo) {
+      const fuente = new FormData();
+      fuente.append("audio", A.archivo);
+      try {
+        await api("/api/actas/" + encodeURIComponent(r.revision) + "/audio",
+                  {method:"PUT", headers:{"X-CSRF-Token":S.yo.csrf}, body:fuente});
+      } catch {
+        estadoAudio = " El acta quedó guardada. Vuelve a pulsar Aprobar para reintentar adjuntar el audio.";
+      }
+    }
     pasos(modo === "aprobada" ? 4 : 2);
     msg.className = "alert ok";
-    msg.innerHTML = `${modo === "aprobada" ? "Acta aprobada y publicada" : "Borrador enviado"} en la sala «${esc(r.sala)}». <a class="link" href="${esc(r.url_acceso || r.url)}" target="_blank" rel="noopener">Abrir en Talk</a>`;
+    msg.innerHTML = r.proyecto
+      ? `Acta guardada en el proyecto. Sus acuerdos están listos para asignar.${estadoAudio} <a class="link" href="#proyectos">Ir a proyectos</a>`
+      : `${modo === "aprobada" ? "Acta aprobada y publicada" : "Borrador enviado"} en la sala «${esc(r.sala)}». <a class="link" href="${esc(r.url_acceso || r.url)}" target="_blank" rel="noopener">Abrir en Talk</a>`;
     pintarAcuerdos();
   } catch (e) {
     msg.className = "alert err";
@@ -1338,7 +1382,7 @@ async function cargarPresencia() {
       <div class="av pastel ${tono}">${esc(iniciales(p.nombre))}<span class="pres-dot" style="background:${color}"></span></div>
       <div class="who"><b>${esc(p.nombre)}${yo ? '<span class="me">TÚ</span>' : ""}</b><span style="color:${color};font-weight:600">${esc(txt)}</span>${origen ? `<span> · ${esc(origen)}</span>` : ""}${msg ? `<span> · ${esc(msg)}</span>` : ""}</div>
       ${yo || S.yo.administrador ? "" : `<button class="btn sm" type="button" data-chat-con="${esc(p.nc)}">${icon("msg")}Chat</button>
-      <button class="btn sm" data-llamar="${esc(p.ext)}">${icon("phone")}Llamar</button>`}
+      ${p.ext ? `<button class="btn sm" data-llamar="${esc(p.ext)}">${icon("phone")}Llamar</button>` : ""}`}
     </div>`;
   }).join("");
   const activos = Object.values(S.presencia).filter(persona => persona.portal || persona.nextcloud).length;
@@ -1456,6 +1500,7 @@ function nuevaSesion(s) {
   }
   T.t0 = 0;
   T.muestras.clear();
+  T.calidad = {muestras:0, paquetes:0, perdidos:0, jitter:0, conJitter:0, rtt_ms:null};
   T.llamada = { id: idChat(), direccion: entrante ? "entrante" : "saliente", contacto: String(T.quien).slice(0, 120) || "Extensión" };
   // No esperar a que termine toda la recoleccion ICE: con el primer candidato "relay" (TURN) ya se puede llamar
   let listo = null;
@@ -1488,8 +1533,13 @@ function fin(msg) {
   if (llamada && S.yo?.usuario?.sub && !S.yo.administrador) {
     const duracion = inicio ? Math.min(86400, Math.max(0, Math.floor((Date.now() - inicio) / 1000))) : 0;
     const resultado = inicio ? "contestada" : llamada.direccion === "entrante" ? "perdida" : "sin_conexion";
+    const q = T.calidad;
+    const redondear = valor => Math.round(valor * 10) / 10;
+    const calidad = q?.paquetes ? {muestras:q.muestras, paquetes:q.paquetes,
+      jitter_ms:q.conJitter ? redondear(q.jitter/q.conJitter) : null,
+      perdida_pct:redondear(100*q.perdidos/q.paquetes), rtt_ms:q.rtt_ms} : null;
     api("/api/llamadas", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...llamada, duracion, resultado }) }).then(() => { cargarLlamadas(1); cargarNotificaciones(); }).catch(() => {});
+      body: JSON.stringify({ ...llamada, duracion, resultado, calidad }) }).then(() => { cargarLlamadas(1); cargarNotificaciones(); }).catch(() => {});
   }
   barra("fin", msg);
   setTimeout(() => { if (!T.sesion) $("#callBar").classList.add("hidden"); }, 3000);
@@ -1512,7 +1562,7 @@ async function cargarLlamadas(pagina = paginaLlamadas) {
     lista.innerHTML = datos.llamadas.map((item) => {
       const [estado, clase] = nombres[item.resultado];
       return `<li><div><b>${esc(item.contacto)}</b><span>${item.direccion === "entrante" ? "Entrante" : "Saliente"} · ${esc(new Date(item.fecha).toLocaleString("es-PE"))}</span></div>
-        <span>${item.duracion ? `${item.duracion} s` : "—"}</span><span class="pill ${clase}">${estado}</span></li>`;
+        <span>${item.duracion ? `${item.duracion} s` : "—"}${item.calidad ? `<small class="sub">Pérdida ${item.calidad.perdida_pct} % · jitter ${item.calidad.jitter_ms ?? "—"} ms</small>` : ""}</span><span class="pill ${clase}">${estado}</span></li>`;
     }).join("") || '<li>No hay llamadas registradas en el portal.</li>';
   } catch (_) {
     if (consulta === consultaLlamadas) {
@@ -1542,6 +1592,18 @@ async function actualizarCalidad(sesion) {
       T.muestras.set(m.id, [m.packetsReceived, m.packetsLost]);
     });
     const total = recibidos + perdidos;
+    if (total && T.calidad) {
+      T.calidad.muestras += 1;
+      T.calidad.paquetes += total;
+      T.calidad.perdidos += perdidos;
+      if (jitter != null) { T.calidad.jitter += jitter; T.calidad.conJitter += 1; }
+      estadisticas.forEach(m => {
+        if (m.type === "transport" && m.selectedCandidatePairId) {
+          const par = estadisticas.get(m.selectedCandidatePairId);
+          if (Number.isFinite(par?.currentRoundTripTime)) T.calidad.rtt_ms = Math.round(par.currentRoundTripTime * 1000);
+        }
+      });
+    }
     indicador.textContent = `Audio recibido · jitter ${jitter == null ? "—" : `${decimalEs.format(jitter)} ms`} · pérdida ${total ? `${decimalEs.format(100 * perdidos / total)} %` : "—"}`;
   } catch (_) { indicador.textContent = "El navegador no pudo leer las estadísticas RTP."; }
 }

@@ -4,19 +4,25 @@ import asyncio
 import datetime as dt
 import hmac
 import logging
+import os
+import smtplib
+import sqlite3
 import re
 import secrets
 import unicodedata
 from typing import Annotated, Literal
-from urllib.parse import quote
-from uuid import UUID
+from urllib.parse import quote, urlsplit
+from uuid import UUID, uuid4
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictBool, StringConstraints
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictBool, StringConstraints, ValidationError
 
 import auditoria
+import correo_equipo
+import espacios
+import llamadas
 import emergencias
 import identidad_admin as identidad
 import preferencias
@@ -27,6 +33,8 @@ logger = logging.getLogger(__name__)
 ERRORES_IDENTIDAD = (httpx.HTTPError, RuntimeError, KeyError, ValueError)
 ACCIONES_INVITACION = ["VERIFY_EMAIL", "UPDATE_PASSWORD", "CONFIGURE_TOTP"]
 CAMBIOS_CUENTAS = asyncio.Lock()
+USUARIOS_SIP_EXISTENTES = {"willian.antaurco", "rosell.pretel", "abdon.vallejo", "lucia.gil", "luis.paredes",
+                          "wantaurco", "rpretel", "avallejo", "lgil", "lparedes"}
 
 
 def administrador(request: Request):
@@ -174,6 +182,96 @@ async def enviar_invitacion(http, sub, usuario, actor):
     return {"usuario": usuario, "enviada": True, "mensaje": "Keycloak confirmó el envío de la invitación."}
 
 
+async def crear_invitacion(http, datos, usuario, actor):
+    respuesta = await http.post(identidad.API + "/users", json={
+        "username": usuario, "firstName": datos.nombres, "lastName": datos.apellidos,
+        "email": str(datos.correo), "emailVerified": False, "enabled": True,
+        "requiredActions": ACCIONES_INVITACION,
+        "credentials": [{"type": "password", "value": secrets.token_urlsafe(32) + "Aa7!", "temporary": True}],
+    })
+    if respuesta.status_code == 409:
+        raise HTTPException(409, "El correo o el usuario ya está registrado.")
+    if respuesta.status_code == 400:
+        raise HTTPException(422, "Keycloak no aceptó los datos de la cuenta.")
+    respuesta.raise_for_status()
+    sub = str(UUID(respuesta.headers["Location"].rsplit("/", 1)[-1]))
+    preferencias.registrar_invitacion(sub, usuario, f"{datos.nombres} {datos.apellidos}")
+    return await enviar_invitacion(http, sub, usuario, actor)
+
+
+class LoteInvitaciones(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    texto: str = Field(min_length=1, max_length=10000)
+    confirmar: StrictBool = False
+    usuarios: dict[int, str] = Field(default_factory=dict, max_length=25)
+
+
+@router.post("/usuarios/invitaciones/lote")
+async def invitar_lote(lote: LoteInvitaciones, actor: str = Depends(administrador)):
+    lineas = [(i, linea.strip()) for i, linea in enumerate(lote.texto.splitlines(), 1) if linea.strip()]
+    if lineas and re.fullmatch(r"nombres?\s*\|\s*apellidos?\s*\|\s*correo", lineas[0][1], re.I):
+        lineas = lineas[1:]
+    if not 1 <= len(lineas) <= 25:
+        raise HTTPException(422, "Cada lote admite de 1 a 25 filas de personas.")
+    try:
+        async with CAMBIOS_CUENTAS:
+            return await procesar_lote(lote, lineas, actor)
+    except ERRORES_IDENTIDAD:
+        raise HTTPException(503, "No se pudo verificar el directorio de Keycloak.") from None
+
+
+async def procesar_lote(lote, lineas, actor):
+    cuentas = await identidad.listar()
+    ocupados = {u["usuario"].casefold() for u in cuentas}
+    registrados = {u["correo"].casefold() for u in cuentas}
+    correos = set()
+    filas = []
+    for numero, linea in lineas:
+        fila = {"fila": numero, "estado": "invalida"}
+        filas.append(fila)
+        try:
+            nombres, apellidos, correo = linea.split("|")
+            datos = InvitacionUsuario(nombres=nombres.strip(), apellidos=apellidos.strip(), correo=correo.strip())
+            base = usuario_base(datos.nombres, datos.apellidos)
+        except (ValueError, ValidationError, HTTPException):
+            fila["detalle"] = "Usa la estructura Nombre | Apellido | Correo con una dirección válida."
+            continue
+        correo = str(datos.correo).casefold()
+        fila.update(nombre=f"{datos.nombres} {datos.apellidos}", correo=str(datos.correo))
+        if correo in correos or correo in registrados:
+            fila.update(estado="duplicada", detalle="El correo ya figura en el lote o en el directorio.")
+            continue
+        correos.add(correo)
+        usuario = next((candidato for candidato in (base, *(f"{base}.{i}" for i in range(2, 102)))
+                        if candidato not in ocupados), "")
+        if not usuario:
+            fila["detalle"] = "Se agotaron los nombres disponibles."
+            continue
+        ocupados.add(usuario)
+        fila.update(estado="lista", usuario=usuario, datos=datos)
+    if lote.confirmar:
+        if not lote.usuarios:
+            raise HTTPException(422, "Primero revisa el lote de invitaciones.")
+        async with identidad.cliente() as http:
+            for fila in filas:
+                if fila["estado"] != "lista":
+                    continue
+                if lote.usuarios.get(fila["fila"]) != fila["usuario"]:
+                    fila.update(estado="revisar", detalle="El directorio cambió. Genera una nueva vista previa.")
+                    continue
+                try:
+                    resultado = await crear_invitacion(http, fila["datos"], fila["usuario"], actor)
+                    fila.update(estado="enviada" if resultado["enviada"] else "pendiente", detalle=resultado["mensaje"])
+                except HTTPException as error:
+                    fila.update(estado="revisar", detalle=error.detail)
+                except ERRORES_IDENTIDAD:
+                    fila.update(estado="revisar", detalle="Verifica el directorio antes de volver a intentar esta fila.")
+        auditoria.registrar("Usuarios", "Lote de invitaciones procesado", actor,
+                            detalle=f"{sum(f['estado'] in {'enviada','pendiente'} for f in filas)} altas de {len(filas)} filas")
+    return {"filas": [{k: v for k, v in f.items() if k != "datos"} for f in filas],
+            "confirmado": lote.confirmar}
+
+
 @router.post("/usuarios/invitar", status_code=201)
 async def invitar_usuario(datos: InvitacionUsuario, actor: str = Depends(administrador)):
     base = usuario_base(datos.nombres, datos.apellidos)
@@ -188,20 +286,7 @@ async def invitar_usuario(datos: InvitacionUsuario, actor: str = Depends(adminis
                 usuario = f"{base}.{sufijo}"
             else:
                 raise HTTPException(409, "No hay un nombre de usuario disponible para estos datos.")
-            respuesta = await http.post(identidad.API + "/users", json={
-                "username": usuario, "firstName": datos.nombres, "lastName": datos.apellidos,
-                "email": str(datos.correo), "emailVerified": False, "enabled": True,
-                "requiredActions": ACCIONES_INVITACION,
-                "credentials": [{"type": "password", "value": secrets.token_urlsafe(32) + "Aa7!", "temporary": True}],
-            })
-            if respuesta.status_code == 409:
-                raise HTTPException(409, "El correo o el usuario ya está registrado.")
-            if respuesta.status_code == 400:
-                raise HTTPException(422, "Keycloak no aceptó los datos de la cuenta.")
-            respuesta.raise_for_status()
-            sub = str(UUID(respuesta.headers["Location"].rsplit("/", 1)[-1]))
-            preferencias.registrar_invitacion(sub, usuario, f"{datos.nombres} {datos.apellidos}")
-            return await enviar_invitacion(http, sub, usuario, actor)
+            return await crear_invitacion(http, datos, usuario, actor)
     except ERRORES_IDENTIDAD:
         raise HTTPException(503, "No se pudo completar el alta en Keycloak. Consulta el directorio antes de reintentar.") from None
 
@@ -446,3 +531,163 @@ def exportar(criterios: tuple = Depends(filtros), actor: str = Depends(administr
     auditoria.registrar("Portal", "Exportación de auditoría", actor, detalle=f"{desde} a {hasta}")
     return StreamingResponse(auditoria.exportar(*criterios), media_type="text/csv; charset=utf-8",
                              headers={"Content-Disposition": 'attachment; filename="openpulse-auditoria.csv"'})
+
+
+DescripcionCorta = Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)]
+TituloComunicado = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120,
+                                                     pattern=r"^[^\x00-\x1F\x7F]+$")]
+
+
+class FichaDirectorio(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    equipo: DescripcionCorta
+    funcion: DescripcionCorta
+    telefono: StrictBool = False
+
+
+async def cuentas_para_equipos():
+    try:
+        cuentas = await identidad.listar()
+    except ERRORES_IDENTIDAD:
+        raise HTTPException(503, "No se pudo consultar el directorio de Keycloak.") from None
+    invitaciones = preferencias.invitaciones()
+    return [p for p in cuentas if not p["protegida"] and p["habilitada"] and
+            (p["id"] not in invitaciones or alta_completada(p["correo_verificado"], p["acciones"]))]
+
+
+@router.get("/equipos")
+async def equipos(_: str = Depends(administrador)):
+    cuentas = await cuentas_para_equipos()
+    fichas = {p["sub"]: p for p in espacios.directorio()}
+    return {
+        "personas": [{k: p[k] for k in ("id", "usuario", "nombre")} | {
+            "ficha": fichas.get(p["id"])
+        } for p in cuentas],
+        "proyectos": espacios.proyectos(),
+        "smtp": correo_equipo.disponible(),
+        "avisos": espacios.estado_avisos(),
+    }
+
+
+@router.put("/equipos/personas/{sub}")
+async def asignar_equipo(sub: UUID, ficha: FichaDirectorio, actor: str = Depends(administrador)):
+    persona = next((p for p in await cuentas_para_equipos() if p["id"] == str(sub)), None)
+    if not persona:
+        raise HTTPException(404, "Cuenta de miembro activa no encontrada.")
+    if ficha.telefono and persona["usuario"] in USUARIOS_SIP_EXISTENTES:
+        raise HTTPException(409, "La cuenta ya tiene una extensión del equipo original.")
+    try:
+        asignada = espacios.asignar(persona, ficha.equipo, ficha.funcion, ficha.telefono)
+    except OverflowError as error:
+        raise HTTPException(409, str(error)) from None
+    auditoria.registrar("Usuarios", "Directorio actualizado", actor, detalle=persona["usuario"])
+    return asignada
+
+
+class ProyectoNuevo(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    nombre: NombreInvitado
+    descripcion: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] = ""
+    sala: str = Field(default="", max_length=600)
+    documentos: str = Field(default="", max_length=600)
+    miembros: set[UUID] = Field(min_length=1, max_length=50)
+
+
+def enlace_proyecto(valor, *, sala=False):
+    if not valor:
+        return ""
+    try:
+        url = urlsplit(valor)
+        base = urlsplit(os.environ.get("NC_HTTPS_URL", f"https://{os.environ.get('HOST_IP', '127.0.0.1')}:8443"))
+        ruta = url.path.removeprefix("/index.php")
+        valida = bool(re.fullmatch(r"/call/[a-z0-9]{4,32}/?", ruta)) if sala else ruta.rstrip("/") == "/apps/files"
+        if url.scheme == "https" and url.netloc.casefold() == base.netloc.casefold() and not url.username and valida:
+            return valor
+    except ValueError:
+        pass
+    raise HTTPException(422, "Usa un enlace HTTPS de Talk o Archivos en el Nextcloud del proyecto.")
+
+
+@router.post("/equipos/proyectos", status_code=201)
+async def crear_proyecto(datos: ProyectoNuevo, actor: str = Depends(administrador)):
+    sala = enlace_proyecto(datos.sala, sala=True)
+    documentos = enlace_proyecto(datos.documentos)
+    ids = {str(x) for x in datos.miembros}
+    personas = [p for p in await cuentas_para_equipos() if p["id"] in ids]
+    if len(personas) != len(ids):
+        raise HTTPException(422, "Selecciona integrantes activos del directorio.")
+    identificador = str(uuid4())
+    try:
+        espacios.crear_proyecto(identificador, datos.nombre, datos.descripcion, sala, documentos, personas)
+    except sqlite3.IntegrityError:
+        raise HTTPException(409, "Ya existe un proyecto con ese nombre.") from None
+    auditoria.registrar("Usuarios", "Proyecto creado", actor, detalle=datos.nombre)
+    return {"id": identificador}
+
+
+class Comunicado(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: UUID
+    titulo: TituloComunicado
+    mensaje: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=3500)]
+    proyecto: UUID | None = None
+    email: StrictBool = False
+    confirmar: StrictBool = False
+
+
+_LOCK_AVISOS = asyncio.Lock()
+
+
+@router.post("/equipos/avisos")
+async def publicar_comunicado(datos: Comunicado, actor: str = Depends(administrador)):
+    proyecto = str(datos.proyecto) if datos.proyecto else None
+    personas = await cuentas_para_equipos()
+    if proyecto:
+        validos = {p["sub"] for p in espacios.miembros(proyecto)}
+        personas = [p for p in personas if p["id"] in validos]
+    if not personas:
+        raise HTTPException(422, "El segmento no tiene integrantes activos.")
+    if len(personas) > 50:
+        raise HTTPException(422, "Selecciona un proyecto de hasta 50 destinatarios.")
+    if not datos.confirmar:
+        return {"destinos": [p["nombre"] or p["usuario"] for p in personas],
+                "con_correo": sum(bool(p["correo"] and p["correo_verificado"]) for p in personas),
+                "smtp": correo_equipo.disponible()}
+    if datos.email and not correo_equipo.disponible():
+        raise HTTPException(409, "Configura SMTP para comunicados o elige publicar solo en el portal.")
+    identificador = str(datos.id)
+    async with _LOCK_AVISOS:
+        try:
+            espacios.registrar_aviso(identificador, datos.titulo, datos.mensaje, actor, proyecto,
+                                     datos.email, [p | {"correo": p["correo"] if p["correo_verificado"] else ""}
+                                                   for p in personas])
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from None
+        for receptor in espacios.destinos_aviso(identificador):
+            estado = "sin_correo"
+            if receptor["correo"] and not receptor["correo"].endswith(".example"):
+                try:
+                    await asyncio.to_thread(correo_equipo.enviar, datos.titulo, datos.mensaje, receptor["correo"])
+                    estado = "aceptado"
+                except (OSError, smtplib.SMTPException, ValueError, RuntimeError):
+                    estado = "error"
+            espacios.resultado_email(identificador, receptor["sub"], estado)
+    auditoria.registrar("Portal", "Comunicado publicado", actor, detalle=f"Referencia {identificador}")
+    return espacios.estado_avisos(identificador)[0]
+
+
+@router.get("/equipos/diagnosticos")
+def diagnosticos_llamadas(_: str = Depends(administrador)):
+    return {"fuente": "Cliente WebRTC · audio recibido y RTT ICE", "filas": llamadas.diagnosticos()}
+
+class IncidenteCambio(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    estado: Literal["nuevo", "atencion", "resuelto"]
+
+
+@router.put("/emergencias/{hilo}/estado")
+def actualizar_incidente(hilo: UUID, cambio: IncidenteCambio, actor: str = Depends(administrador)):
+    if not emergencias.cambiar_estado(str(hilo), cambio.estado, actor):
+        raise HTTPException(404, "Incidente no encontrado.")
+    auditoria.registrar("Portal", "Estado de incidente actualizado", actor, detalle=cambio.estado)
+    return {"estado": cambio.estado}
