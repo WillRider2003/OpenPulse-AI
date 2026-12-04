@@ -2,6 +2,7 @@
 "use strict";
 
 const ICONOS = {
+  close: '<path d="m6 6 12 12M18 6 6 18"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18m-12 5h.01m6 0h.01m-6 3h.01"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',
   key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 8-8 2 2-2 2 1.5 1.5L18 12l-2-2-3 3"/>',
@@ -123,6 +124,11 @@ window.addEventListener("pageshow", async (event) => {
 });
 window.addEventListener("storage", (event) => {
   if (event.key === avisoSesion && event.newValue) salirDelPortal();
+});
+
+document.addEventListener("click", evento => {
+  const boton = evento.target.closest("[data-cerrar-dialog]");
+  boton?.closest("dialog")?.close("cancel");
 });
 
 function dialogo({ titulo, texto, aceptar = "Aceptar", valor, soloAviso = false }) {
@@ -363,7 +369,6 @@ function prepararTeclado() {
     ventana.showModal();
     destino.focus();
   };
-  $("#closeKeypad").onclick = () => ventana.close();
   for (const valor of "1234567890⌫") {
     const tecla = document.createElement("button");
     tecla.className = "btn";
@@ -1415,6 +1420,7 @@ function estadoTel(tipo, texto) {
   const p = $("#telEstado");
   p.className = `pill ${tipo}`;
   p.textContent = texto;
+  pintarVozEmergencia();
 }
 
 async function iniciarTelefono() {

@@ -19,9 +19,12 @@ from uuid import UUID, uuid4
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictBool, StringConstraints, ValidationError
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictBool, StringConstraints, ValidationError, field_validator
 
+import archivo_invitados
 import auditoria
 import correo_equipo
 import espacios
@@ -177,6 +180,13 @@ class InvitacionUsuario(BaseModel):
     apellidos: NombreInvitado
     correo: EmailStr
 
+    @field_validator("nombres", "apellidos")
+    @classmethod
+    def nombre_con_letras(cls, valor):
+        if not any(caracter.isalpha() for caracter in valor):
+            raise ValueError("El nombre debe contener letras.")
+        return valor
+
 
 def usuario_base(nombres, apellidos):
     partes = []
@@ -247,7 +257,7 @@ def entradas_lote(lote):
     formato = lote.formato
     if formato == "csv":
         primera = next((l for l in texto.splitlines() if l.strip()), "")
-        delimitador = ";" if ";" in primera else ","
+        delimitador = "\t" if "\t" in primera else ";" if ";" in primera else ","
         lector = csv.reader(io.StringIO(texto, newline=""), delimiter=delimitador, strict=True)
         try:
             lineas = [(lector.line_num, campos) for campos in lector if any(c.strip() for c in campos)]
@@ -255,16 +265,43 @@ def entradas_lote(lote):
             raise HTTPException(422, "Revisa las comillas y separadores del CSV.") from None
     else:
         lineas = [(n, l.split("|")) for n, l in enumerate(texto.splitlines(), 1) if l.strip()]
-    if lineas:
-        encabezado = tuple(texto_busqueda(c.strip()) for c in lineas[0][1])
-        if len(encabezado) == 3 and encabezado[0] in ("nombre", "nombres") and encabezado[1] in ("apellido", "apellidos") and encabezado[2] in ("correo", "email", "correo electronico"):
-            lineas = lineas[1:]
-    return lineas
+    return lineas[1:] if lineas and encabezado_lote(lineas[0][1]) else lineas
+
+
+def encabezado_lote(campos):
+    encabezado = tuple(texto_busqueda(c.strip()) for c in campos)
+    return (len(encabezado) == 3 and encabezado[0] in ("nombre", "nombres")
+            and encabezado[1] in ("apellido", "apellidos")
+            and encabezado[2] in ("correo", "email", "correo electronico"))
+
+
+@router.post("/usuarios/invitaciones/archivo")
+async def previsualizar_archivo_invitaciones(request: Request, actor: str = Depends(administrador)):
+    longitud = request.headers.get("content-length", "")
+    if longitud.isdecimal() and int(longitud) > archivo_invitados.LIMITE_ARCHIVO + 8192:
+        raise HTTPException(422, "El archivo supera el límite de 2 MB.")
+    async with request.form(max_files=1, max_fields=0) as formulario:
+        archivo = formulario.get("archivo")
+        if not isinstance(archivo, UploadFile):
+            raise HTTPException(422, "Selecciona un archivo TXT, CSV o XLSX.")
+        contenido = await archivo.read(archivo_invitados.LIMITE_ARCHIVO + 1)
+        try:
+            formato, datos = await run_in_threadpool(archivo_invitados.leer, archivo.filename or "", contenido)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
+    if formato == "xlsx":
+        if not datos or not encabezado_lote(datos[0][1]):
+            raise HTTPException(422, "La primera fila con contenido debe decir Nombre, Apellido y Correo.")
+        return await revisar_lote(LoteInvitaciones(), datos[1:], actor)
+    return await invitar_lote(LoteInvitaciones(texto=datos, formato=formato), actor)
 
 
 @router.post("/usuarios/invitaciones/lote")
 async def invitar_lote(lote: LoteInvitaciones, actor: str = Depends(administrador)):
-    lineas = entradas_lote(lote)
+    return await revisar_lote(lote, entradas_lote(lote), actor)
+
+
+async def revisar_lote(lote, lineas, actor):
     if not 1 <= len(lineas) <= 25:
         raise HTTPException(422, "Cada lote admite de 1 a 25 filas de personas.")
     try:
@@ -282,11 +319,17 @@ async def procesar_lote(lote, lineas, actor):
     filas = []
     for numero, entrada in lineas:
         campos = ("nombres", "apellidos", "correo")
-        valores = {c: str(entrada[i]).strip()[:400] if i < len(entrada) else "" for i, c in enumerate(campos)}
+        valores = {c: str(entrada[i]).strip()[:400 if c == "correo" else 300] if i < len(entrada) else ""
+                   for i, c in enumerate(campos)}
         fila = {"fila": numero, "estado": "invalida", **valores}
         filas.append(fila)
-        if len(entrada) != 3:
-            fila["detalle"] = "La fila debe tener tres columnas."
+        if len(entrada) > 3:
+            fila["detalle"] = "La fila tiene columnas de más. Conserva solo Nombre, Apellido y Correo."
+            continue
+        formulas = {campo: "Reemplaza la fórmula por texto." for campo, valor in valores.items()
+                    if valor.startswith("=")}
+        if formulas:
+            fila["errores"] = formulas
             continue
         try:
             datos = InvitacionUsuario(**valores)

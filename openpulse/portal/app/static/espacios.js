@@ -259,66 +259,127 @@ function prepararLote() {
   const modal = $("#loteDialog"), entrada = $("#loteTexto"), filas = $("#loteFilas"), confirmar = $("#loteConfirmar");
   const nombres = {nombres:"Nombres", apellidos:"Apellidos", correo:"Correo"};
   const estados = {lista:"Lista", invalida:"Inválida", duplicada:"Duplicada", revisar:"Revisar", enviada:"Aceptada por SMTP", pendiente:"Envío pendiente"};
-  let vista = null, formato = "texto", editada = false;
+  const archivo = $("#loteArchivo"), nombreArchivo = $("#loteNombreArchivo"), quitar = $("#loteQuitarArchivo");
+  const estado = $("#loteEstado"), elegir = $("#loteElegirArchivo"), revisar = $("#loteRevisar");
+  const ruta = "/api/admin/usuarios/invitaciones";
+  let vista = null, usarFilas = false, ocupado = false;
 
-  function reiniciar(nuevoFormato) {
+  function reiniciar() {
     vista = null;
-    formato = nuevoFormato;
-    editada = false;
+    usarFilas = false;
     confirmar.disabled = true;
     filas.replaceChildren();
-    $("#loteEstado").textContent = "";
+    estado.textContent = "";
   }
+
+  function seleccion() {
+    const fichero = archivo.files[0];
+    entrada.disabled = Boolean(fichero) || ocupado;
+    $("#lotePegar").hidden = Boolean(fichero);
+    quitar.hidden = !fichero;
+    nombreArchivo.textContent = fichero?.name || "Lista de invitaciones";
+  }
+
+  function bloquear(activo) {
+    ocupado = activo;
+    elegir.disabled = quitar.disabled = revisar.disabled = activo;
+    confirmar.disabled = activo || !Object.keys(vista?.usuarios || {}).length;
+    $$("[data-dato]", filas).forEach(campo => { campo.disabled = activo; });
+    seleccion();
+  }
+
   $("#adminAbrirLote").onclick = () => modal.showModal();
-  entrada.oninput = () => reiniciar(formato);
-  $("#loteArchivo").onchange = async evento => {
-    const archivo = evento.currentTarget.files[0];
-    if (!archivo) return;
-    if (archivo.size > 40000) { $("#loteEstado").textContent = "El archivo supera el tamaño permitido."; return; }
-    const texto = await archivo.text();
-    if (texto.length > 15000) { $("#loteEstado").textContent = "La lista supera el límite de caracteres."; return; }
-    entrada.value = texto;
-    reiniciar(archivo.name.toLowerCase().endsWith(".csv") ? "csv" : "texto");
+  entrada.oninput = reiniciar;
+  elegir.onclick = () => archivo.click();
+  archivo.onchange = () => {
+    reiniciar();
+    seleccion();
+    if (archivo.files[0]) estado.textContent = "Selecciona Revisar lista para validar el archivo.";
   };
+  quitar.onclick = () => {
+    archivo.value = "";
+    reiniciar();
+    seleccion();
+    elegir.focus();
+  };
+
+  function leerFilas() {
+    return $$("[data-fila]", filas).map(fila => ({
+      fila: Number(fila.dataset.fila),
+      ...Object.fromEntries($$("[data-dato]", fila).map(campo => [campo.dataset.dato, campo.value]))
+    }));
+  }
+
   function mostrar(resultado, editable) {
     filas.innerHTML = resultado.map(f => `<article class="lote-fila" data-fila="${f.fila}">
       <b>Fila ${f.fila}${f.usuario ? ` · ${esc(f.usuario)}` : ""}</b>
-      <span class="pill ${["lista","enviada"].includes(f.estado) ? "ok" : "wait"}">${estados[f.estado]}</span>
+      <span class="pill ${["lista","enviada"].includes(f.estado) ? "ok" : f.estado === "invalida" ? "caido" : "wait"}">${estados[f.estado]}</span>
       ${f.usuario_base && f.usuario !== f.usuario_base ? `<small>El usuario ${esc(f.usuario_base)} ya está ocupado. Se propone ${esc(f.usuario)}.</small>` : ""}
       ${editable ? `<div class="lote-edicion">${Object.entries(nombres).map(([campo, etiqueta]) => `<label>${etiqueta}
-        <input class="in" data-dato="${campo}" value="${esc(f[campo] || "")}" ${f.errores?.[campo] ? 'aria-invalid="true"' : ""} maxlength="${campo === "correo" ? 400 : 300}">
+        <input class="in" data-dato="${campo}" value="${esc(f[campo] || "")}" ${f.errores?.[campo] ? 'aria-invalid="true"' : ""} maxlength="${campo === "correo" ? 400 : 300}" autocomplete="off">
         ${f.errores?.[campo] ? `<small class="lote-error">${esc(f.errores[campo])}</small>` : ""}</label>`).join("")}</div>`
         : f.correo ? `<small>${esc(f.correo)}</small>` : ""}
       ${f.detalle ? `<p>${esc(f.detalle)}</p>` : ""}</article>`).join("");
   }
   filas.oninput = () => {
-    editada = true;
+    usarFilas = true;
+    vista = null;
     confirmar.disabled = true;
     $("#loteEstado").textContent = "Vuelve a revisar para confirmar los cambios.";
   };
-  $("#loteRevisar").onclick = evento => tareaEspacios(evento.currentTarget, async () => {
-    const datos = editada ? {filas:$$("[data-fila]", filas).map(f => ({
-      fila:Number(f.dataset.fila), ...Object.fromEntries($$("[data-dato]", f).map(c => [c.dataset.dato,c.value]))
-    }))} : {texto:entrada.value,formato};
-    const r = await mutarCuenta("/api/admin/usuarios/invitaciones/lote", "POST", datos);
-    vista = {datos, usuarios:Object.fromEntries(r.filas.filter(f => f.estado === "lista").map(f => [f.fila,f.usuario]))};
-    const listas = Object.keys(vista.usuarios).length;
-    confirmar.disabled = listas === 0;
-    $("#loteEstado").textContent = `${listas} de ${r.filas.length} filas listas para confirmar.`;
-    mostrar(r.filas, true);
-  }, "#loteEstado");
+  revisar.onclick = async () => {
+    if (ocupado) return;
+    vista = null;
+    bloquear(true);
+    estado.textContent = "Validando filas…";
+    try {
+      const fichero = archivo.files[0];
+      let resultado;
+      if (usarFilas) {
+        resultado = await mutarCuenta(ruta + "/lote", "POST", {filas:leerFilas()});
+      } else if (fichero) {
+        if (fichero.size > 2 * 1024 * 1024) throw new Error("El archivo supera el límite de 2 MB.");
+        const cuerpo = new FormData();
+        cuerpo.append("archivo", fichero);
+        resultado = await api(ruta + "/archivo", {
+          method:"POST", headers:{"X-CSRF-Token":S.yo.csrf}, body:cuerpo
+        });
+      } else {
+        resultado = await mutarCuenta(ruta + "/lote", "POST", {texto:entrada.value});
+      }
+      mostrar(resultado.filas, true);
+      vista = {
+        omitidas:resultado.filas.filter(fila => fila.estado !== "lista"),
+        filas:leerFilas().filter(fila => resultado.filas.some(r => r.fila === fila.fila && r.estado === "lista")),
+        usuarios:Object.fromEntries(resultado.filas.filter(fila => fila.estado === "lista").map(fila => [fila.fila, fila.usuario]))
+      };
+      estado.textContent = `${Object.keys(vista.usuarios).length} de ${resultado.filas.length} filas listas. Puedes corregir los campos marcados.`;
+    } catch (error) {
+      estado.textContent = error.message;
+    } finally {
+      bloquear(false);
+    }
+  };
   confirmar.onclick = async () => {
     if (!vista || confirmar.disabled) return;
-    if (!(await dialogo({titulo:"Confirmar lote", texto:`Se crearán hasta ${Object.keys(vista.usuarios).length} cuentas válidas.`, aceptar:"Enviar invitaciones"}))) return;
-    await tareaEspacios(confirmar, async () => {
-      const r = await mutarCuenta("/api/admin/usuarios/invitaciones/lote", "POST", {...vista.datos, usuarios:vista.usuarios, confirmar:true});
-      mostrar(r.filas, false);
+    const lote = vista;
+    const total = Object.keys(lote.usuarios).length;
+    if (!(await dialogo({titulo:"Confirmar invitaciones", texto:`Se crearán hasta ${total} cuentas válidas.`, aceptar:"Enviar invitaciones"}))) return;
+    if (vista !== lote || ocupado) return;
+    bloquear(true);
+    estado.textContent = "Enviando invitaciones…";
+    try {
+      const resultado = await mutarCuenta(ruta + "/lote", "POST", {filas:lote.filas, usuarios:lote.usuarios, confirmar:true});
+      mostrar([...resultado.filas, ...lote.omitidas].sort((a,b) => a.fila - b.fila), false);
       vista = null;
-      editada = false;
-      $("#loteEstado").textContent = `${r.filas.filter(f => ["enviada","pendiente"].includes(f.estado)).length} cuentas creadas. Consulta el resultado de cada fila.`;
+      usarFilas = false;
+      estado.textContent = `${resultado.filas.filter(fila => ["enviada","pendiente"].includes(fila.estado)).length} cuentas creadas. Consulta el resultado de cada fila.`;
       cargarUsuariosAdmin(1).catch(() => {});
-    }, "#loteEstado");
-    confirmar.disabled = !vista;
+    } catch (error) {
+      estado.textContent = error.message;
+    } finally {
+      bloquear(false);
+    }
   };
 }
 

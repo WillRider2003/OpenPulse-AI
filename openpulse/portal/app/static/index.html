@@ -6,8 +6,8 @@
   <title>OpenPulse AI · Portal</title>
   <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
   <script src="/static/theme.js"></script>
-  <link rel="stylesheet" href="/static/app.css?v=agenda-2">
-  <link rel="stylesheet" href="/static/calendario.css?v=agenda-3">
+  <link rel="stylesheet" href="/static/app.css?v=agenda-6">
+  <link rel="stylesheet" href="/static/calendario.css?v=agenda-6">
 </head>
 <body>
 <a class="skip-link" href="#workspace">Saltar al contenido</a>
@@ -24,6 +24,8 @@
       <a href="#resumen" data-p="resumen"><svg class="i" data-i="grid"></svg>Resumen</a>
       <a href="#telefonia" data-p="telefonia" data-miembro><svg class="i" data-i="phone"></svg>Telefonía</a>
       <a href="#chat-video" data-p="chat-video" data-miembro><svg class="i" data-i="msg"></svg>Chat y video</a>
+      <a href="#calendario" data-p="calendario" class="hidden" data-miembro><svg class="i" data-i="calendar"></svg>Calendario</a>
+      <a href="#proyectos" data-p="proyectos" data-miembro class="hidden"><svg class="i" data-i="grid"></svg>Proyectos y avisos</a>
       <a href="#nube" data-p="nube" data-miembro><svg class="i" data-i="cloud"></svg>Documentos</a>
     </nav>
     <div class="nav-title">Inteligencia artificial</div>
@@ -34,8 +36,6 @@
     <div class="nav-title">Administración</div>
     <nav class="nav" aria-label="Administración">
       <a href="#operacion" data-p="operacion"><svg class="i" data-i="chart"></svg>Operación y SLA</a>
-      <a href="#proyectos" data-p="proyectos" data-miembro class="hidden"><svg class="i" data-i="grid"></svg>Proyectos y avisos</a>
-      <a href="#calendario" data-p="calendario" class="hidden"><svg class="i" data-i="calendar"></svg>Calendario</a>
       <a href="#notificaciones" data-p="notificaciones" class="hidden"><svg class="i" data-i="bell"></svg>Notificaciones<span id="notiNavCount" class="workspace-count" hidden></span></a>
       <a href="#emergencias" data-p="emergencias" class="hidden"><svg class="i" data-i="alert"></svg>Emergencias</a>
       <a href="#cuenta" data-p="cuenta"><svg class="i" data-i="users"></svg>Mi perfil</a>
@@ -153,7 +153,11 @@
               <p class="sub hidden" data-gestion id="emergenciaTelefono" role="status">Conectando el teléfono de recepción…</p>
             </div>
           </div>
-          <button class="btn mint" id="emergenciaLlamar" type="button" data-miembro disabled><svg class="i" data-i="phone"></svg>Llamar por una emergencia</button>
+          <div class="emergency-actions" data-miembro>
+            <button class="btn mint" id="emergenciaLlamar" type="button" disabled><svg class="i" data-i="phone"></svg>Llamar al <span data-extension-emergencia></span></button>
+            <button class="btn" id="emergenciaEscribir" type="button" disabled><svg class="i" data-i="msg"></svg>Escribir incidencia</button>
+            <small id="emergenciaVoz" role="status"></small>
+          </div>
           <form class="hidden" id="emergenciaPrivacidad" data-gestion>
             <label class="emergency-toggle"><input type="checkbox" id="emergenciaPrivada" role="switch" disabled> Modo de privacidad</label>
             <button class="btn mint" type="submit" disabled>Guardar privacidad</button>
@@ -173,6 +177,13 @@
           <div class="emergency-grid" id="emergenciaGrid">
             <aside class="emergency-sidebar hidden" data-gestion aria-labelledby="emergenciaHilosTitulo">
               <header class="emergency-pane-head"><h2 id="emergenciaHilosTitulo">Conversaciones</h2><span class="sub" id="emergenciaHilosTotal"></span></header>
+              <div class="emergency-filter">
+                <label for="emergenciaFiltro">Estado</label>
+                <select class="in" id="emergenciaFiltro">
+                  <option value="todos">Todos</option><option value="nuevo">Nuevos</option>
+                  <option value="atencion">En atención</option><option value="resuelto">Resueltos</option>
+                </select>
+              </div>
               <ul class="emergency-threads" id="emergenciaHilos" aria-label="Conversaciones de emergencia"></ul>
             </aside>
             <article class="emergency-chat" aria-labelledby="emergenciaChatTitulo">
@@ -730,7 +741,7 @@
           <div class="card-h admin-user-header">
             <div><h2>Directorio de usuarios</h2><p id="adminUserHelp">Cuentas que ya pertenecen al sistema.</p></div>
             <div class="account-actions">
-            <button class="btn" id="adminAbrirLote" type="button" aria-haspopup="dialog"><svg class="i" data-i="upload"></svg>Invitar en lote</button>
+            <button class="btn" id="adminAbrirLote" type="button" aria-haspopup="dialog"><svg class="i" data-i="upload"></svg>Invitación masiva</button>
             <button class="btn mint" id="adminAbrirInv" type="button" aria-haspopup="dialog"><svg class="i" data-i="plus"></svg>Invitar usuario</button>
             </div>
           </div>
@@ -837,7 +848,7 @@
     <dialog class="portal-dialog calendario-dialog" id="calendarioEdicion" aria-labelledby="calendarioEdicionTitulo">
       <header class="dialog-head"><span class="ico p"><svg class="i" data-i="calendar"></svg></span>
         <div><h2 id="calendarioEdicionTitulo">Programar reunión</h2><p id="calendarioContexto"></p></div>
-        <form method="dialog"><button class="btn sm dialog-close" aria-label="Cerrar formulario">×</button></form>
+        <button class="btn dialog-close" type="button" data-cerrar-dialog aria-label="Cerrar formulario"><svg class="i" data-i="close" aria-hidden="true"></svg></button>
       </header>
       <form class="calendario-form" id="calendarioForm">
         <label>Título<input class="in" name="titulo" required maxlength="120" placeholder="Ej. Revisión de entregables"></label>
@@ -859,13 +870,13 @@
     <dialog class="portal-dialog calendario-dialog" id="calendarioFicha" aria-labelledby="calendarioFichaTitulo">
       <header class="dialog-head"><span class="ico b"><svg class="i" data-i="calendar"></svg></span>
         <h2 id="calendarioFichaTitulo">Reunión</h2>
-        <form method="dialog"><button class="btn sm dialog-close" aria-label="Cerrar reunión">×</button></form>
+        <button class="btn dialog-close" type="button" data-cerrar-dialog aria-label="Cerrar reunión"><svg class="i" data-i="close" aria-hidden="true"></svg></button>
       </header>
       <div id="calendarioDetalle" class="calendario-form"></div>
     </dialog>
     <dialog class="portal-dialog operativo-dialog gestion-panel" id="equipoPersonaDialog" aria-labelledby="gestionPersonaTitulo">
       <header class="dialog-head"><span class="ico b"><svg class="i" data-i="users"></svg></span><h2 id="gestionPersonaTitulo">Ficha de integrante</h2>
-        <form method="dialog"><button class="btn sm dialog-close" aria-label="Cerrar ficha">×</button></form></header>
+        <button class="btn dialog-close" type="button" data-cerrar-dialog aria-label="Cerrar ficha"><svg class="i" data-i="close" aria-hidden="true"></svg></button></header>
       <form class="card-b trabajo-form" id="equipoPersona">
         <label>Integrante<select class="in" name="sub" required></select></label>
         <div class="trabajo-form-doble"><label>Equipo<input class="in" name="equipo" maxlength="80"></label><label>Función<input class="in" name="funcion" maxlength="80"></label></div>
@@ -876,7 +887,7 @@
     </dialog>
     <dialog class="portal-dialog operativo-dialog gestion-panel" id="equipoProyectoDialog" aria-labelledby="gestionProyectoTitulo">
       <header class="dialog-head"><span class="ico p"><svg class="i" data-i="grid"></svg></span><h2 id="gestionProyectoTitulo">Proyecto</h2>
-        <form method="dialog"><button class="btn sm dialog-close" aria-label="Cerrar proyecto">×</button></form></header>
+        <button class="btn dialog-close" type="button" data-cerrar-dialog aria-label="Cerrar proyecto"><svg class="i" data-i="close" aria-hidden="true"></svg></button></header>
       <form class="card-b trabajo-form" id="equipoProyecto">
         <label>Nombre<input class="in" name="nombre" maxlength="75" required></label>
         <label>Descripción<input class="in" name="descripcion" maxlength="300"></label>
@@ -895,7 +906,7 @@
     </dialog>
     <dialog class="portal-dialog operativo-dialog gestion-panel" id="equipoAvisoDialog" aria-labelledby="gestionAvisoTitulo">
       <header class="dialog-head"><span class="ico o"><svg class="i" data-i="mail"></svg></span><h2 id="gestionAvisoTitulo">Nuevo comunicado</h2>
-        <form method="dialog"><button class="btn sm dialog-close" aria-label="Cerrar comunicado">×</button></form></header>
+        <button class="btn dialog-close" type="button" data-cerrar-dialog aria-label="Cerrar comunicado"><svg class="i" data-i="close" aria-hidden="true"></svg></button></header>
       <form class="card-b trabajo-form" id="equipoAviso">
         <label>Destinatarios<select class="in" name="proyecto"></select></label>
         <label>Asunto<input class="in" name="titulo" maxlength="120" required></label>
@@ -907,29 +918,47 @@
     </dialog>
     <dialog class="portal-dialog operativo-dialog" id="equipoEnvioDialog" aria-labelledby="gestionEnvioTitulo">
       <header class="dialog-head"><span class="ico o"><svg class="i" data-i="mail"></svg></span><h2 id="gestionEnvioTitulo">Estado de envío</h2>
-        <form method="dialog"><button class="btn sm dialog-close" aria-label="Cerrar detalle">×</button></form></header>
+        <button class="btn dialog-close" type="button" data-cerrar-dialog aria-label="Cerrar detalle"><svg class="i" data-i="close" aria-hidden="true"></svg></button></header>
       <div class="card-b trabajo-form" id="gestionEnvioDetalle"></div>
     </dialog>
     <dialog class="portal-dialog operativo-dialog" id="loteDialog" aria-labelledby="loteTitulo">
       <header class="dialog-head"><span class="ico b"><svg class="i" data-i="upload"></svg></span>
-        <div><h2 id="loteTitulo">Invitar en lote</h2><p>Una persona por fila con el formato Nombre | Apellido | Correo.</p></div>
-        <form method="dialog"><button class="btn sm dialog-close" aria-label="Cerrar lote">×</button></form>
+        <div><h2 id="loteTitulo">Invitación masiva</h2><p>Una persona por fila con el formato Nombre | Apellido | Correo.</p></div>
+        <button class="btn dialog-close" type="button" data-cerrar-dialog aria-label="Cerrar lote"><svg class="i" data-i="close" aria-hidden="true"></svg></button>
       </header>
-      <div class="card-b trabajo-form">
-        <label for="loteTexto">Lista de personas <small>Hasta 25 filas por lote.</small></label>
-        <textarea class="in" id="loteTexto" rows="5" maxlength="10000" placeholder="María | Núñez | maria@example.com"></textarea>
-        <a class="link" id="lotePlantilla" download="openpulse-invitaciones.csv" href="data:text/csv;charset=utf-8,%EF%BB%BFNombre%3BApellido%3BCorreo%0D%0A">Descargar plantilla CSV para Excel</a>
-        <label class="lote-upload">Cargar TXT o CSV<input id="loteArchivo" type="file" accept=".txt,.csv,text/plain,text/csv"></label>
-        <div class="account-actions"><button class="btn" id="loteRevisar" type="button">Revisar lista</button><button class="btn mint" id="loteConfirmar" type="button" disabled>Crear cuentas y enviar</button></div>
-        <p id="loteEstado" class="sub" role="status"></p>
-        <div id="loteFilas" class="lote-filas"></div>
+      <div class="lote-cuerpo">
+        <div class="card-b trabajo-form lote-contenido">
+          <div class="lote-upload">
+            <span class="ico b" aria-hidden="true"><svg class="i" data-i="upload"></svg></span>
+            <div>
+              <strong id="loteNombreArchivo">Lista de invitaciones</strong>
+              <small id="loteFormatos">TXT, CSV o XLSX · hasta 25 personas y 2 MB</small>
+            </div>
+            <div class="lote-archivo-acciones">
+              <button class="btn" id="loteElegirArchivo" type="button" aria-describedby="loteFormatos">Elegir archivo</button>
+              <button class="btn sm" id="loteQuitarArchivo" type="button" hidden>Quitar</button>
+            </div>
+            <input id="loteArchivo" type="file" accept=".txt,.csv,.xlsx" hidden>
+          </div>
+          <div class="lote-pegar" id="lotePegar">
+            <label for="loteTexto">O pega la lista <small>Una persona por línea.</small></label>
+            <textarea class="in" id="loteTexto" rows="4" maxlength="15000" placeholder="María | Núñez | maria@example.com"></textarea>
+          </div>
+          <a class="link" id="lotePlantilla" download="openpulse-invitaciones.csv" href="data:text/csv;charset=utf-8,%EF%BB%BFNombre%3BApellido%3BCorreo%0D%0A">Descargar plantilla CSV para Excel</a>
+          <p id="loteEstado" class="sub" role="status"></p>
+          <div id="loteFilas" class="lote-filas"></div>
+        </div>
+        <div class="account-actions lote-acciones">
+          <button class="btn" id="loteRevisar" type="button">Revisar lista</button>
+          <button class="btn mint" id="loteConfirmar" type="button" disabled>Crear cuentas y enviar</button>
+        </div>
       </div>
     </dialog>
 
     <dialog class="portal-dialog operativo-dialog" id="conexionDialog" aria-labelledby="conexionTitulo">
       <header class="dialog-head"><span class="ico g"><svg class="i" data-i="pulse"></svg></span>
         <div><h2 id="conexionTitulo">Prueba de conexión</h2><p>Comprueba tus dispositivos y el audio del portal.</p></div>
-        <form method="dialog"><button class="btn sm dialog-close" aria-label="Cerrar prueba">×</button></form>
+        <button class="btn dialog-close" type="button" data-cerrar-dialog aria-label="Cerrar prueba"><svg class="i" data-i="close" aria-hidden="true"></svg></button>
       </header>
       <div class="card-b trabajo-form">
         <ul class="conexion-lista">
@@ -946,7 +975,7 @@
       <header class="dialog-head">
         <span class="ico p"><svg class="i" data-i="file" aria-hidden="true"></svg></span>
         <div><h2 id="chatGuideTitle">Guía de administración</h2><p>Elige un tema para consultar sus procedimientos.</p></div>
-        <form method="dialog"><button class="btn sm dialog-close" type="submit" aria-label="Cerrar guía">×</button></form>
+        <button class="btn dialog-close" type="button" data-cerrar-dialog aria-label="Cerrar guía"><svg class="i" data-i="close" aria-hidden="true"></svg></button>
       </header>
       <div id="chatGuideGroups" class="admin-guide-groups"></div>
       <nav class="admin-guide-links" aria-label="Accesos de gestión">
@@ -961,7 +990,7 @@
       <header class="dialog-head">
         <div class="ico g"><svg class="i" data-i="phone"></svg></div>
         <div><h2 id="keypadTitle">Teclado telefónico</h2><p>Marca una extensión del equipo o 600 para probar el audio.</p></div>
-        <button class="btn sm dialog-close" id="closeKeypad" type="button" aria-label="Cerrar teclado">×</button>
+        <button class="btn dialog-close" type="button" data-cerrar-dialog aria-label="Cerrar teclado"><svg class="i" data-i="close" aria-hidden="true"></svg></button>
       </header>
       <form id="keypadForm" class="keypad-form">
         <label for="keypadNum">Extensión</label>
@@ -972,24 +1001,24 @@
     </dialog>
     <dialog class="portal-dialog" id="actionDialog" aria-labelledby="actionTitle" aria-describedby="actionText">
       <form method="dialog">
-        <header class="dialog-head"><div><h2 id="actionTitle"></h2><p id="actionText"></p></div></header>
+        <header class="dialog-head"><div><h2 id="actionTitle"></h2><p id="actionText"></p></div><button class="btn dialog-close" type="button" data-cerrar-dialog aria-label="Cerrar confirmación"><svg class="i" data-i="close" aria-hidden="true"></svg></button></header>
         <div class="dialog-body" id="actionField" hidden><label for="actionValue">Nombre</label><input class="in" id="actionValue" maxlength="100"></div>
         <div class="dialog-actions"><button class="btn" id="actionCancel" type="submit" value="cancel" formnovalidate>Cancelar</button><button class="btn mint" id="actionAccept" type="submit" value="accept">Aceptar</button></div>
       </form>
     </dialog>
     <dialog class="portal-dialog workspace-dialog" id="contactoDialog" aria-labelledby="contactoTitulo">
-      <header class="dialog-head"><div><h2 id="contactoTitulo">Nuevo chat</h2><p>Busca por nombre o apellido.</p></div><form method="dialog" class="dialog-close"><button class="btn sm" type="submit" aria-label="Cerrar">×</button></form></header>
+      <header class="dialog-head"><div><h2 id="contactoTitulo">Nuevo chat</h2><p>Busca por nombre o apellido.</p></div><button class="btn dialog-close" type="button" data-cerrar-dialog aria-label="Cerrar"><svg class="i" data-i="close" aria-hidden="true"></svg></button></header>
       <div class="dialog-body"><label for="contactoBuscar">Buscar en el directorio</label><input class="in" type="search" id="contactoBuscar" maxlength="100" autocomplete="off" autofocus><ul class="contact-results" id="contactoLista" aria-label="Resultados"></ul></div>
     </dialog>
     <dialog class="portal-dialog workspace-dialog" id="inboxDialog" aria-labelledby="inboxTitulo">
-      <header class="dialog-head"><div><h2 id="inboxTitulo">Notificaciones</h2><p id="inboxResumen"></p></div><form method="dialog" class="dialog-close"><button class="btn sm" type="submit" aria-label="Cerrar">×</button></form></header>
+      <header class="dialog-head"><div><h2 id="inboxTitulo">Notificaciones</h2><p id="inboxResumen"></p></div><button class="btn dialog-close" type="button" data-cerrar-dialog aria-label="Cerrar"><svg class="i" data-i="close" aria-hidden="true"></svg></button></header>
       <div class="dialog-body"><div class="account-actions"><a class="btn sm mint" href="#notificaciones" id="inboxTodas">Ver bandeja</a><button class="btn sm" type="button" id="inboxLeer">Marcar todas como leídas</button></div><ul class="contact-results" id="inboxLista"></ul></div>
     </dialog>
     <dialog class="portal-dialog workspace-dialog" id="adminInvDialog" aria-labelledby="adminInvTitulo">
       <header class="dialog-head invite-heading">
         <span class="ico p" aria-hidden="true"><svg class="i" data-i="mail"></svg></span>
         <div><h2 id="adminInvTitulo">Invitar usuario</h2><p>Keycloak envía un enlace de activación por correo.</p></div>
-        <form method="dialog" class="dialog-close"><button class="btn sm" type="submit" aria-label="Cerrar">×</button></form>
+        <button class="btn dialog-close" type="button" data-cerrar-dialog aria-label="Cerrar"><svg class="i" data-i="close" aria-hidden="true"></svg></button>
       </header>
       <form class="dialog-body profile-form" id="adminInvForm">
         <div class="profile-names">
@@ -1021,11 +1050,11 @@
   </div>
 </div>
 <script src="/static/vendor/jssip-3.10.1.min.js"></script>
-<script src="/static/admin.js?v=agenda-2"></script>
-<script src="/static/trabajo.js?v=agenda-2"></script>
-<script src="/static/emergencias.js?v=agenda-2"></script>
-<script src="/static/espacios.js?v=agenda-2"></script>
-<script src="/static/calendario.js?v=agenda-2"></script>
-<script src="/static/app.js?v=agenda-2"></script>
+<script src="/static/admin.js?v=agenda-6"></script>
+<script src="/static/trabajo.js?v=agenda-6"></script>
+<script src="/static/emergencias.js?v=agenda-6"></script>
+<script src="/static/espacios.js?v=agenda-6"></script>
+<script src="/static/calendario.js?v=agenda-6"></script>
+<script src="/static/app.js?v=agenda-6"></script>
 </body>
 </html>

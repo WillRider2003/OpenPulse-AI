@@ -1,6 +1,13 @@
 "use strict";
 
-const canalEmergencias = {hilo: null, consulta: 0, cambios: false, guardando: false, enviando: false};
+const canalEmergencias = {
+  hilo:null, consulta:0, cambios:false, guardando:false, enviando:false, privacidad:null, hilos:[]
+};
+const ESTADOS_EMERGENCIA = {
+  nuevo:{titulo:"Nuevo", color:"degradado"},
+  atencion:{titulo:"En atención", color:"emergency-in-progress"},
+  resuelto:{titulo:"Resuelto", color:"ok"}
+};
 const fechaEmergencia = new Intl.DateTimeFormat("es-PE", {dateStyle:"short", timeStyle:"short"});
 
 function iniciarEmergencias() {
@@ -17,12 +24,18 @@ function iniciarEmergencias() {
     if (await dialogo({titulo:"Llamada de emergencia", texto:`¿Llamar a Administración en la extensión ${extension}?`,
                        aceptar:"Llamar"})) await marcar(extension);
   };
+  $("#emergenciaEscribir").onclick = () => $("#emergenciaEnviar").elements.texto.focus();
   $("#emergenciaReintentar").onclick = abrirEmergencias;
+  $("#emergenciaFiltro").onchange = () => {
+    pintarHilosEmergencias(canalEmergencias.hilos);
+    abrirEmergencias();
+  };
   $("#emergenciaCaso").onchange = async evento => {
     const select = evento.target;
     const hilo = canalEmergencias.hilo;
     if (!hilo) return;
     select.disabled = true;
+    $("#emergenciaError").textContent = "";
     try {
       await mutarCuenta("/api/admin/emergencias/" + encodeURIComponent(hilo) + "/estado", "PUT", {estado:select.value});
     } catch (error) {
@@ -55,7 +68,7 @@ async function guardarPrivacidadEmergencias(evento) {
     estado.textContent = textoFalloEmergencia(error);
   } finally {
     canalEmergencias.guardando = false;
-    boton.disabled = campo.disabled = !$("#emergenciaReconexion").hidden;
+    boton.disabled = campo.disabled = canalEmergencias.privacidad === null;
   }
 }
 
@@ -85,13 +98,23 @@ function consultaHiloEmergencia() {
 
 function pintarHilosEmergencias(hilos) {
   const lista = $("#emergenciaHilos");
-  const activa = hilos.find(hilo => hilo.id === canalEmergencias.hilo) || hilos[0];
+  canalEmergencias.hilos = hilos;
+  const filtro = $("#emergenciaFiltro").value;
+  const filtrados = filtro === "todos" ? hilos : hilos.filter(hilo => (hilo.estado || "nuevo") === filtro);
+  const activa = filtrados.find(hilo => hilo.id === canalEmergencias.hilo) || filtrados[0];
+  if (canalEmergencias.hilo !== (activa?.id || null)) {
+    $("#emergenciaEnviar").reset();
+    $("#emergenciaMensajes").textContent = activa ? "Cargando mensajes…" : "No hay conversaciones con este estado.";
+  }
   canalEmergencias.hilo = activa?.id || null;
-  pintarBandejaVacia(!activa, "Los mensajes del equipo aparecerán aquí cuando se inicie una conversación.");
-  $("#emergenciaHilosTotal").textContent = String(hilos.length);
-  const filas = hilos.map(hilo => `<li><button class="btn" type="button" data-hilo-emergencia="${esc(hilo.id)}"
-    aria-pressed="${hilo === activa}"><span>${esc(hilo.nombre)}</span><small>${esc(hilo.usuario)}</small></button></li>`).join("")
-    || "";
+  pintarBandejaVacia(!hilos.length, "Los mensajes del equipo aparecerán aquí cuando se inicie una conversación.");
+  $("#emergenciaHilosTotal").textContent = `${filtrados.length} de ${hilos.length}`;
+  const filas = filtrados.map(hilo => {
+    const estado = ESTADOS_EMERGENCIA[hilo.estado] || ESTADOS_EMERGENCIA.nuevo;
+    return `<li><button class="btn" type="button" data-hilo-emergencia="${esc(hilo.id)}" aria-pressed="${hilo === activa}">
+      <strong>${esc(hilo.nombre)}</strong><span class="pill ${estado.color}">${estado.titulo}</span><small>${esc(hilo.usuario)}</small>
+    </button></li>`;
+  }).join("");
   if (lista.innerHTML !== filas) lista.innerHTML = filas;
   lista.onclick = (evento) => {
     const boton = evento.target.closest("[data-hilo-emergencia]");
@@ -128,9 +151,8 @@ function pintarMensajesEmergencias(mensajes) {
 }
 
 function pintarIncidente(incidente) {
-  const estados = {nuevo:"Nuevo", atencion:"En atención", resuelto:"Resuelto"};
   const detalles = [];
-  if (incidente?.estado) detalles.push(estados[incidente.estado]);
+  if (ESTADOS_EMERGENCIA[incidente?.estado]) detalles.push(ESTADOS_EMERGENCIA[incidente.estado].titulo);
   if (incidente?.primera_respuesta) {
     const segundos = Math.max(0, incidente.primera_respuesta - incidente.inicio);
     detalles.push(segundos < 60 ? `Primera respuesta en ${segundos} s` : `Primera respuesta en ${Math.floor(segundos/60)} min`);
@@ -148,45 +170,75 @@ function textoFalloEmergencia(error) {
   return error.status >= 500 || error instanceof TypeError ? "El canal perdió la conexión. Reintenta en unos segundos." : error.message;
 }
 
+function pintarVozEmergencia() {
+  if (S.yo.administrador) return;
+  const abierta = canalEmergencias.privacidad === false;
+  $("#emergenciaLlamar").disabled = !abierta;
+  const ayuda = abierta
+    ? T.registrado ? "Teléfono web listo en este dispositivo." : "Si el teléfono web no está listo, puedes intentar con Linphone."
+    : "";
+  const salida = $("#emergenciaVoz");
+  if (salida.textContent !== ayuda) salida.textContent = ayuda;
+}
+
 async function abrirEmergencias() {
   if (!S.yo?.usuario?.sub) return;
   const consulta = ++canalEmergencias.consulta;
   const form = $("#emergenciaEnviar");
+  const texto = form.elements.texto;
+  const enviar = $("button", form);
+  const escribir = $("#emergenciaEscribir");
   const privacidad = $("#emergenciaPrivada");
   const estado = $("#emergenciaEstado");
   const reintento = $("#emergenciaReconexion");
+  const fallo = $("#emergenciaFallo");
+  let datos;
   try {
-    const datos = await api("/api/emergencias");
-    if (consulta !== canalEmergencias.consulta) return;
-    reintento.hidden = true;
-    const aviso = datos.privacidad
-      ? "Modo de privacidad activado. Solo se puede consultar el historial."
-      : "Canal abierto para mensajes urgentes y llamadas de voz.";
-    if (estado.textContent !== aviso) estado.textContent = aviso;
-    $("#emergenciaLlamar").disabled = datos.privacidad;
-    if (S.yo.administrador) {
-      if (!canalEmergencias.cambios) privacidad.checked = datos.privacidad;
-      privacidad.disabled = $("#emergenciaPrivacidad button").disabled = canalEmergencias.guardando;
-      pintarHilosEmergencias(datos.hilos);
-    } else pintarIncidente(datos.incidente);
-    const puedeLeer = !S.yo.administrador || Boolean(canalEmergencias.hilo);
-    if (!puedeLeer) return;
-    const lectura = await api("/api/emergencias/mensajes" + consultaHiloEmergencia());
-    if (consulta === canalEmergencias.consulta) {
-      pintarMensajesEmergencias(lectura.mensajes);
-      form.elements.texto.disabled = datos.privacidad;
-      $("button", form).disabled = datos.privacidad || canalEmergencias.enviando;
-    }
+    datos = await api("/api/emergencias");
   } catch (error) {
     if (consulta !== canalEmergencias.consulta) return;
-    estado.textContent = "Estado sin confirmar";
-    $("#emergenciaFallo").textContent = textoFalloEmergencia(error);
+    canalEmergencias.privacidad = null;
+    pintarVozEmergencia();
+    estado.textContent = "No se pudo verificar el estado del canal";
+    estado.dataset.canal = "error";
+    fallo.textContent = textoFalloEmergencia(error);
     reintento.hidden = false;
-    if (S.yo.administrador) {
-      privacidad.disabled = $("#emergenciaPrivacidad button").disabled = true;
-      if (!canalEmergencias.hilo) pintarBandejaVacia(true, "Reintenta la conexión para cargar la bandeja.");
+    privacidad.disabled = $("#emergenciaPrivacidad button").disabled = true;
+    escribir.disabled = texto.disabled = enviar.disabled = true;
+    if (S.yo.administrador && !canalEmergencias.hilo) {
+      pintarBandejaVacia(true, "Reintenta la conexión para cargar la bandeja.");
     }
-    $("#emergenciaLlamar").disabled = true;
-    form.elements.texto.disabled = $("button", form).disabled = true;
+    return;
+  }
+  if (consulta !== canalEmergencias.consulta) return;
+  canalEmergencias.privacidad = datos.privacidad;
+  estado.dataset.canal = datos.privacidad ? "cerrado" : "abierto";
+  const aviso = datos.privacidad ? "Canal cerrado · historial disponible" : "Canal abierto · voz y mensajes urgentes";
+  if (estado.textContent !== aviso) estado.textContent = aviso;
+  reintento.hidden = true;
+  pintarVozEmergencia();
+  if (S.yo.administrador) {
+    if (!canalEmergencias.cambios) privacidad.checked = datos.privacidad;
+    privacidad.disabled = $("#emergenciaPrivacidad button").disabled = canalEmergencias.guardando;
+    pintarHilosEmergencias(datos.hilos);
+    if (!canalEmergencias.hilo) {
+      texto.disabled = enviar.disabled = true;
+      return;
+    }
+  } else {
+    pintarIncidente(datos.incidente);
+  }
+  if (datos.privacidad) escribir.disabled = texto.disabled = enviar.disabled = true;
+  try {
+    const lectura = await api("/api/emergencias/mensajes" + consultaHiloEmergencia());
+    if (consulta !== canalEmergencias.consulta) return;
+    pintarMensajesEmergencias(lectura.mensajes);
+    escribir.disabled = texto.disabled = datos.privacidad;
+    enviar.disabled = datos.privacidad || canalEmergencias.enviando;
+  } catch (_) {
+    if (consulta !== canalEmergencias.consulta) return;
+    fallo.textContent = "Los mensajes no se pudieron cargar. Reintenta en unos segundos.";
+    reintento.hidden = false;
+    escribir.disabled = texto.disabled = enviar.disabled = true;
   }
 }

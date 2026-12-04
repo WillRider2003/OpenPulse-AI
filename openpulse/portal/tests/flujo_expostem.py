@@ -13,6 +13,7 @@ import wave
 from fastapi.testclient import TestClient
 import httpx
 from itsdangerous import TimestampSigner
+from openpyxl import Workbook
 
 temporal = TemporaryDirectory(prefix="openpulse-expo-")
 os.environ["PORTAL_DATA_DIR"] = temporal.name
@@ -78,6 +79,28 @@ with patch.object(identidad_admin,"listar",AsyncMock(return_value=personas)), pa
     assert csv["filas"][0]["errores"]["correo"]
     corregida=check(a.post(lote,json={"filas":[{"fila":2,"nombres":"Ofelia","apellidos":"Díaz","correo":"ofelia@example.net"}]}))
     assert corregida["filas"][0]["usuario"]=="ofelia.diaz"
+    archivo = "/api/admin/usuarios/invitaciones/archivo"
+    libro = Workbook()
+    for celdas in [("Nombre", "Apellido", "Correo"), ("Ofelia", "Díaz", "ofelia@example.net"),
+                   ("Sofía", "Vega"), ("=1+2", "Figueroa", "formula@example.net"), ("123", "321", "nombre@example.net")]:
+        libro.active.append(celdas)
+    excel = io.BytesIO()
+    libro.save(excel)
+    ficheros = {"archivo": ("invitaciones.xlsx", excel.getvalue())}
+    check(m.post(archivo, files=ficheros), 403)
+    check(a.post(archivo, files=ficheros, headers={"X-CSRF-Token":"invalido"}), 403)
+    xlsx = check(a.post(archivo, files=ficheros))["filas"]
+    assert [f["estado"] for f in xlsx] == ["lista", "invalida", "invalida", "invalida"]
+    assert xlsx[1]["errores"]["correo"] and "fórmula" in xlsx[2]["errores"]["nombres"]
+    assert set(xlsx[3]["errores"]) == {"nombres","apellidos"}
+    csv_excel = {"archivo": ("invitaciones.csv", "Nombre;Apellido;Correo\nMaría;López;ml@example.net".encode("cp1252"))}
+    assert check(a.post(archivo, files=csv_excel))["filas"][0]["usuario"] == "maria.lopez"
+    txt = {"archivo": ("invitaciones.txt", "Luis | Díaz | ld@example.net".encode("utf-16"))}
+    assert check(a.post(archivo, files=txt))["filas"][0]["usuario"] == "luis.diaz"
+    for nombre, contenido in (("archivo.xls", b"incorrecto"), ("archivo.xlsx", b"incorrecto"),
+                              ("archivo.txt", b""), ("archivo.csv", b"x" * (2*1024*1024+1))):
+        check(a.post(archivo, files={"archivo":(nombre, contenido)}), 422)
+    assert len(altas) == 2
     # Keycloak devuelve la ficha de la invitación recién creada al revalidar o renovar.
     invitacion=nuevas[0]["id"]
     for cuenta in personas:
